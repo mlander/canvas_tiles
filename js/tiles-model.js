@@ -3,9 +3,17 @@
  * Pure layout model for the Canvas Tiles grid editor. No DOM access.
  *
  * A layout string is a CSS grid-template-areas value: rows separated by " | ",
- * cells by a space, each cell a pool name c01..c24. Cells sharing a name form
- * one rectangular tile. Names identify content slots, so they are never
- * renumbered. Every function returns a new model; inputs are not mutated.
+ * cells by a space. Each cell is t<k> or "." for an empty cell. Tile number k
+ * is the position of a child component in the slot, counted from one, so
+ * there is no upper limit. Cells sharing a number form one rectangular tile.
+ *
+ * A model is { rows: number[][] } holding the tile number of each cell, or 0
+ * for an empty cell. Operations return a change { model, plan }. The new model
+ * is always canonical (tiles numbered in reading order). The plan tells the
+ * caller what to do with the child components: plan.tiles[i] describes new
+ * tile i + 1 (the old tile it continues and the old tiles it absorbs), and
+ * plan.removed lists old tiles whose child is deleted. Every function returns
+ * new data; inputs are not mutated.
  */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) {
@@ -17,86 +25,35 @@
 })(typeof window !== 'undefined' ? window : globalThis, function () {
   'use strict';
 
-  const MAX_CELLS = 24;
   const MAX_COLUMNS = 12;
-  const DEFAULT = 'c01 c02 | c03 c04';
-  const NAME_PATTERN = /^c(0[1-9]|1[0-9]|2[0-4])$/;
-
-  const POOL = [];
-  for (let i = 1; i <= MAX_CELLS; i++) {
-    POOL.push('c' + String(i).padStart(2, '0'));
-  }
+  const DEFAULT = 't1 t2 | t3 t4';
+  const TOKEN_PATTERN = /^t[1-9][0-9]*$/;
 
   const PRESETS = [
-    { id: 'cols-2', label: '2 columns', areas: 'c01 c02' },
-    { id: 'cols-3', label: '3 columns', areas: 'c01 c02 c03' },
-    { id: 'cols-4', label: '4 columns', areas: 'c01 c02 c03 c04' },
-    { id: 'grid-2x2', label: '2 x 2', areas: 'c01 c02 | c03 c04' },
-    { id: 'wide-left', label: 'Wide left', areas: 'c01 c01 c02' },
-    { id: 'wide-right', label: 'Wide right', areas: 'c01 c02 c02' },
-    { id: 'tall-left', label: 'Tall left + 2', areas: 'c01 c02 | c01 c03' },
-    { id: 'tall-right', label: '2 + tall right', areas: 'c01 c03 | c02 c03' },
-    { id: 'header-3', label: 'Header + 3', areas: 'c01 c01 c01 | c02 c03 c04' },
-    { id: 'bento', label: 'Bento', areas: 'c01 c01 c02 | c03 c04 c02' },
+    { id: 'cols-2', label: '2 columns', areas: 't1 t2' },
+    { id: 'cols-3', label: '3 columns', areas: 't1 t2 t3' },
+    { id: 'cols-4', label: '4 columns', areas: 't1 t2 t3 t4' },
+    { id: 'grid-2x2', label: '2 x 2', areas: 't1 t2 | t3 t4' },
+    { id: 'wide-left', label: 'Wide left', areas: 't1 t1 t2' },
+    { id: 'wide-right', label: 'Wide right', areas: 't1 t2 t2' },
+    { id: 'tall-left', label: 'Tall left + 2', areas: 't1 t2 | t1 t3' },
+    { id: 'tall-right', label: '2 + tall right', areas: 't1 t2 | t3 t2' },
+    { id: 'header-3', label: 'Header + 3', areas: 't1 t1 t1 | t2 t3 t4' },
+    { id: 'bento', label: 'Bento', areas: 't1 t1 t2 | t3 t4 t2' },
   ];
 
-  const clone = (model) => ({ rows: model.rows.map((row) => row.slice()) });
+  const cloneRows = (rows) => rows.map((row) => row.slice());
 
-  /** Parses a candidate string into rows, or returns null when invalid. */
-  function parseStrict(str) {
-    if (typeof str !== 'string' || str.trim() === '') {
-      return null;
-    }
-    const rows = str.trim().split(/\s*\|\s*/).map((row) => row.split(/\s+/));
-    const model = { rows };
-    return isValid(model) ? model : null;
-  }
-
-  function parse(str) {
-    return parseStrict(str) || parseStrict(DEFAULT);
-  }
-
-  function serialize(model) {
-    return model.rows.map((row) => row.join(' ')).join(' | ');
-  }
-
-  function isValid(model) {
-    const rows = model && model.rows;
-    if (!Array.isArray(rows) || rows.length === 0) {
-      return false;
-    }
-    const width = rows[0].length;
-    if (width < 1 || width > MAX_COLUMNS) {
-      return false;
-    }
-    for (const row of rows) {
-      if (!Array.isArray(row) || row.length !== width) {
-        return false;
-      }
-      if (!row.every((name) => NAME_PATTERN.test(name))) {
-        return false;
-      }
-    }
-    // Each name must fill its bounding box completely.
-    return tilesOf(rows).every((t) => {
-      for (let r = t.r0; r <= t.r1; r++) {
-        for (let c = t.c0; c <= t.c1; c++) {
-          if (rows[r][c] !== t.name) {
-            return false;
-          }
-        }
-      }
-      return true;
-    });
-  }
-
-  /** Bounding boxes per name; does not check that they are filled. */
-  function tilesOf(rows) {
+  /** Bounding boxes per tile number, sorted by number. */
+  function boxes(rows) {
     const map = new Map();
-    rows.forEach((row, r) => row.forEach((name, c) => {
-      const t = map.get(name);
+    rows.forEach((row, r) => row.forEach((n, c) => {
+      if (n === 0) {
+        return;
+      }
+      const t = map.get(n);
       if (!t) {
-        map.set(name, { name, r0: r, c0: c, r1: r, c1: c });
+        map.set(n, { n, r0: r, c0: c, r1: r, c1: c });
       }
       else {
         t.r0 = Math.min(t.r0, r);
@@ -105,20 +62,74 @@
         t.c1 = Math.max(t.c1, c);
       }
     }));
-    return Array.from(map.values()).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    return Array.from(map.values()).sort((a, b) => a.n - b.n);
+  }
+
+  /** True when every tile fills its bounding box completely. */
+  function tilesAreRects(rows) {
+    return boxes(rows).every((t) => {
+      for (let r = t.r0; r <= t.r1; r++) {
+        for (let c = t.c0; c <= t.c1; c++) {
+          if (rows[r][c] !== t.n) {
+            return false;
+          }
+        }
+      }
+      return true;
+    });
+  }
+
+  /** Parses a layout string into a model, or returns null when invalid. */
+  function parse(str) {
+    if (typeof str !== 'string' || str.trim() === '') {
+      return null;
+    }
+    const rows = [];
+    for (const rowStr of str.trim().split(/\s*\|\s*/)) {
+      const cells = rowStr.split(/\s+/);
+      const row = [];
+      for (const token of cells) {
+        if (token === '.') {
+          row.push(0);
+        }
+        else if (TOKEN_PATTERN.test(token)) {
+          row.push(parseInt(token.slice(1), 10));
+        }
+        else {
+          return null;
+        }
+      }
+      rows.push(row);
+    }
+    const width = rows[0].length;
+    if (width < 1 || width > MAX_COLUMNS) {
+      return null;
+    }
+    if (!rows.every((row) => row.length === width)) {
+      return null;
+    }
+    if (!tilesAreRects(rows) || boxes(rows).length === 0) {
+      return null;
+    }
+    return { rows };
+  }
+
+  function serialize(model) {
+    return model.rows
+      .map((row) => row.map((n) => (n === 0 ? '.' : 't' + n)).join(' '))
+      .join(' | ');
+  }
+
+  function isValid(str) {
+    return parse(str) !== null;
   }
 
   function tiles(model) {
-    return tilesOf(model.rows);
+    return boxes(model.rows);
   }
 
-  function usedNames(model) {
-    return new Set([].concat(...model.rows));
-  }
-
-  function freeNames(model) {
-    const used = usedNames(model);
-    return POOL.filter((name) => !used.has(name));
+  function count(model) {
+    return boxes(model.rows).length;
   }
 
   /**
@@ -151,101 +162,186 @@
     return cur;
   }
 
-  /** Merges every tile inside the expanded rect into its lowest name. */
+  /**
+   * Shared last step of every operation.
+   *
+   * The matrix holds tokens: a positive token is an old tile number, a
+   * negative token is a brand-new tile, zero is an empty cell. Walks the
+   * matrix in reading order, numbers tiles by first appearance and builds the
+   * plan. absorbMap maps an old number to the old numbers merged into it.
+   * Returns null when no tile is left.
+   */
+  function finish(matrix, absorbMap, removed) {
+    const numbers = new Map();
+    const planTiles = [];
+    const rows = matrix.map((row) => row.map((token) => {
+      if (token === 0) {
+        return 0;
+      }
+      if (!numbers.has(token)) {
+        numbers.set(token, planTiles.length + 1);
+        const absorb = token > 0 && absorbMap[token] ? absorbMap[token].slice() : [];
+        planTiles.push({
+          from: token > 0 ? token : null,
+          absorb: absorb.sort((a, b) => a - b),
+        });
+      }
+      return numbers.get(token);
+    }));
+    if (planTiles.length === 0) {
+      return null;
+    }
+    return {
+      model: { rows },
+      plan: {
+        tiles: planTiles,
+        removed: removed.slice().sort((a, b) => a - b),
+      },
+    };
+  }
+
+  /** Renumbers tiles 1..count in reading order of their top-left cells. */
+  function canonical(model) {
+    return finish(model.rows, {}, []).model;
+  }
+
+  /**
+   * Merges every tile inside the expanded rect into the first tile met when
+   * scanning the rect row by row. Empty cells in the rect are filled.
+   */
   function merge(model, rect) {
     const r = expandRect(model, rect);
-    const next = clone(model);
-    let lowest = null;
+    const height = model.rows.length;
+    const width = model.rows[0].length;
+    if (r.r0 < 0 || r.c0 < 0 || r.r1 >= height || r.c1 >= width || r.r0 > r.r1 || r.c0 > r.c1) {
+      return null;
+    }
+    const found = [];
+    let empty = false;
     for (let y = r.r0; y <= r.r1; y++) {
       for (let x = r.c0; x <= r.c1; x++) {
-        const name = model.rows[y][x];
-        if (lowest === null || name < lowest) {
-          lowest = name;
+        const n = model.rows[y][x];
+        if (n === 0) {
+          empty = true;
+        }
+        else if (!found.includes(n)) {
+          found.push(n);
         }
       }
     }
-    for (let y = r.r0; y <= r.r1; y++) {
-      for (let x = r.c0; x <= r.c1; x++) {
-        next.rows[y][x] = lowest;
-      }
-    }
-    return next;
-  }
-
-  function findTile(model, name) {
-    return tiles(model).find((t) => t.name === name) || null;
-  }
-
-  function canSplit(model, name) {
-    const t = findTile(model, name);
-    if (!t) {
-      return false;
-    }
-    const cells = (t.r1 - t.r0 + 1) * (t.c1 - t.c0 + 1);
-    return cells > 1 && freeNames(model).length >= cells - 1;
-  }
-
-  /** The top-left cell keeps the name; the rest take the lowest free names. */
-  function split(model, name) {
-    if (!canSplit(model, name)) {
+    if (found.length === 0 || (found.length === 1 && !empty)) {
       return null;
     }
-    const t = findTile(model, name);
-    const free = freeNames(model);
-    const next = clone(model);
-    let i = 0;
+    const survivor = found[0];
+    const matrix = cloneRows(model.rows);
+    for (let y = r.r0; y <= r.r1; y++) {
+      for (let x = r.c0; x <= r.c1; x++) {
+        matrix[y][x] = survivor;
+      }
+    }
+    return finish(matrix, { [survivor]: found.slice(1) }, []);
+  }
+
+  function findTile(model, n) {
+    return tiles(model).find((t) => t.n === n) || null;
+  }
+
+  function canSplit(model, n) {
+    const t = findTile(model, n);
+    return t !== null && (t.r1 - t.r0 + 1) * (t.c1 - t.c0 + 1) > 1;
+  }
+
+  /** The top-left cell keeps the tile; every other cell becomes a new tile. */
+  function split(model, n) {
+    if (!canSplit(model, n)) {
+      return null;
+    }
+    const t = findTile(model, n);
+    const matrix = cloneRows(model.rows);
+    let fresh = 0;
     for (let y = t.r0; y <= t.r1; y++) {
       for (let x = t.c0; x <= t.c1; x++) {
         if (y !== t.r0 || x !== t.c0) {
-          next.rows[y][x] = free[i++];
+          matrix[y][x] = --fresh;
         }
       }
     }
-    return next;
+    return finish(matrix, {}, []);
   }
 
   function addRow(model) {
     const width = model.rows[0].length;
-    const free = freeNames(model);
-    if (free.length < width) {
-      return null;
+    const matrix = cloneRows(model.rows);
+    const row = [];
+    for (let i = 1; i <= width; i++) {
+      row.push(-i);
     }
-    const next = clone(model);
-    next.rows.push(free.slice(0, width));
-    return next;
+    matrix.push(row);
+    return finish(matrix, {}, []);
   }
 
   function addColumn(model) {
-    const free = freeNames(model);
-    if (model.rows[0].length >= MAX_COLUMNS || free.length < model.rows.length) {
+    if (model.rows[0].length >= MAX_COLUMNS) {
       return null;
     }
-    const next = clone(model);
-    next.rows.forEach((row, i) => row.push(free[i]));
-    return next;
+    const matrix = cloneRows(model.rows);
+    matrix.forEach((row, i) => row.push(-(i + 1)));
+    return finish(matrix, {}, []);
   }
 
-  function removeRow(model, r) {
-    if (model.rows.length <= 1 || r < 0 || r >= model.rows.length) {
+  function removeRow(model, index) {
+    if (model.rows.length <= 1 || index < 0 || index >= model.rows.length) {
       return null;
     }
-    const next = clone(model);
-    next.rows.splice(r, 1);
-    return next;
+    const removed = tiles(model)
+      .filter((t) => t.r0 === index && t.r1 === index)
+      .map((t) => t.n);
+    const matrix = cloneRows(model.rows);
+    matrix.splice(index, 1);
+    return finish(matrix, {}, removed);
   }
 
-  function removeColumn(model, c) {
-    if (model.rows[0].length <= 1 || c < 0 || c >= model.rows[0].length) {
+  function removeColumn(model, index) {
+    if (model.rows[0].length <= 1 || index < 0 || index >= model.rows[0].length) {
       return null;
     }
-    const next = clone(model);
-    next.rows.forEach((row) => row.splice(c, 1));
-    return next;
+    const removed = tiles(model)
+      .filter((t) => t.c0 === index && t.c1 === index)
+      .map((t) => t.n);
+    const matrix = cloneRows(model.rows);
+    matrix.forEach((row) => row.splice(index, 1));
+    return finish(matrix, {}, removed);
+  }
+
+  /**
+   * Replaces the layout. New tile k continues old tile k in ascending order;
+   * surplus old tiles are absorbed by the last new tile.
+   */
+  function applyPreset(model, areas) {
+    const parsed = parse(areas);
+    if (!parsed) {
+      return null;
+    }
+    const target = canonical(parsed);
+    const old = tiles(model).map((t) => t.n);
+    const total = count(target);
+    const matrix = target.rows.map((row) => row.map((k) => {
+      if (k === 0) {
+        return 0;
+      }
+      return k <= old.length ? old[k - 1] : -k;
+    }));
+    const absorbMap = {};
+    if (old.length > total) {
+      absorbMap[old[total - 1]] = old.slice(total);
+    }
+    return finish(matrix, absorbMap, []);
   }
 
   return {
-    MAX_CELLS, MAX_COLUMNS, DEFAULT, PRESETS,
-    parse, serialize, isValid, tiles, freeNames, expandRect, merge,
-    canSplit, split, addRow, addColumn, removeRow, removeColumn,
+    MAX_COLUMNS, DEFAULT, PRESETS,
+    parse, serialize, isValid, tiles, count, expandRect, canonical,
+    merge, canSplit, split, addRow, addColumn, removeRow, removeColumn,
+    applyPreset,
   };
 });

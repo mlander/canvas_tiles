@@ -3,22 +3,27 @@
  * Visual grid editor for the Canvas Tiles layout input.
  *
  * Wraps Canvas' 'drupal-canvas-input' React component. Inputs carrying the
- * data-canvas-tiles-areas attribute get a hidden native input plus a grid
- * editor; every other input renders unchanged. Edits are written to the native
- * input through its prototype setter plus bubbling events, which is what makes
- * Canvas update its state, preview and undo history.
+ * data-canvas-tiles-areas attribute get a grid editor; every other input
+ * renders unchanged.
+ *
+ * A Tiles grid has one slot. The component in position k of that slot is tile
+ * k. An edit therefore changes two things together: the layout string of the
+ * grid and its list of child tiles. Both are written in one update of the
+ * Canvas store, which Canvas publishes on drupalSettings.canvas for
+ * extensions. One update means one preview refresh and one undo step.
  */
 (function () {
   'use strict';
 
   const ATTR = 'data-canvas-tiles-areas';
   const WRAPPED_FLAG = '__canvasTilesWrapped';
+  const TILE_ID = 'sdc.canvas_tiles.tile';
   const POLL_MS = 50;
   const GIVE_UP_MS = 60000;
-  const SYNC_MS = 200;
+  const RESELECT_MS = 50;
 
   function ready() {
-    return window.React && window.Drupal
+    return window.React && window.Redux && window.Drupal
       && window.Drupal.JSXComponents
       && window.Drupal.JSXComponents['drupal-canvas-input'];
   }
@@ -51,58 +56,231 @@
       return;
     }
 
-    function setNativeValue(input, value) {
-      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
-      setter.call(input, value);
-      input.dispatchEvent(new Event('input', { bubbles: true }));
-      input.dispatchEvent(new Event('change', { bubbles: true }));
+    // Grids already filled with tiles once in this page session. A grid is
+    // filled a single time, so undoing the fill does not trigger it again.
+    const filled = new Set();
+    // Selection to show again after Canvas rebuilds the form.
+    let restore = null;
+
+    /* ---- Canvas store access ------------------------------------------ */
+
+    /** The store and helpers Canvas publishes for extensions, or null. */
+    function canvasApi() {
+      const canvas = window.drupalSettings && window.drupalSettings.canvas;
+      const usable = canvas && canvas.store && canvas.componentSelectionUtils
+        && typeof canvas.componentSelectionUtils.setSelectedComponent === 'function';
+      return usable ? canvas : null;
     }
 
-    function TilesField(props) {
-      const ref = React.useRef(null);
-      const [value, setValue] = React.useState('');
+    function present(state) {
+      return state.layoutModel.present;
+    }
 
-      const getInput = () => (ref.current ? ref.current.querySelector('input') : null);
+    function selectedUuid(state) {
+      const items = state.ui && state.ui.selection && state.ui.selection.items;
+      return items && items.length ? items[items.length - 1] : null;
+    }
 
-      // Re-read the native input so undo/redo and external edits reach the
-      // editor. State only changes when the value really differs.
-      React.useEffect(function () {
-        const read = function () {
-          const input = getInput();
-          if (input) {
-            setValue((prev) => (prev === input.value ? prev : input.value));
-          }
-        };
-        read();
-        const id = setInterval(read, SYNC_MS);
-        return () => clearInterval(id);
-      }, []);
-
-      const onChange = React.useCallback(function (next) {
-        const input = getInput();
-        if (input) {
-          setNativeValue(input, next);
+    function findNode(nodes, uuid) {
+      for (const node of nodes || []) {
+        if (node.uuid === uuid) {
+          return node;
         }
-        setValue(next);
-      }, []);
+        const found = findNode(node.components, uuid) || findNode(node.slots, uuid);
+        if (found) {
+          return found;
+        }
+      }
+      return null;
+    }
 
-      return h('div', { className: 'canvas-tiles-editor', ref },
-        h('div', { className: 'canvas-tiles-editor__native' }, h(Original, props)),
-        h(GridEditor, { value, onChange })
+    function isTile(node) {
+      return String(node.type).split('@')[0] === TILE_ID;
+    }
+
+    function tileSlot(node) {
+      return node.slots[0];
+    }
+
+    function isEmptyTile(node) {
+      return isTile(node) && tileSlot(node).components.length === 0;
+    }
+
+    function tileComponent(state) {
+      const query = state.componentAndLayoutApi
+        && state.componentAndLayoutApi.queries['getComponents(undefined)'];
+      return (query && query.data && query.data[TILE_ID]) || null;
+    }
+
+    /** What the editor needs to know about one grid, as a comparable string. */
+    function snapshot(state, uuid) {
+      const layer = present(state);
+      const node = uuid && findNode(layer.layout, uuid);
+      const data = uuid && layer.model[uuid];
+      if (!node || !node.slots || !node.slots.length || !data) {
+        return '';
+      }
+      const kids = node.slots[0].components.map((kid) => (isEmptyTile(kid) ? '0' : '1'));
+      return JSON.stringify([data.resolved.areas || '', kids.join('')]);
+    }
+
+    function newTile(component, models) {
+      const uuid = window.crypto.randomUUID();
+      const names = Object.keys((component.metadata && component.metadata.slots) || {});
+      models[uuid] = component.propSources ? { resolved: {}, source: {} } : { resolved: {} };
+      return {
+        uuid,
+        nodeType: 'component',
+        type: component.id + '@' + component.version,
+        slots: names.map((name) => ({
+          id: uuid + '/' + name, name, nodeType: 'slot', components: [],
+        })),
+      };
+    }
+
+    function dropModels(node, models) {
+      delete models[node.uuid];
+      (node.slots || []).forEach((slot) => slot.components.forEach((kid) => dropModels(kid, models)));
+    }
+
+    /**
+     * Rebuilds the child list of a grid from a plan of the layout model.
+     *
+     * New tiles first take children that had no place in the old layout, then
+     * empty Tile components are created. Content of an absorbed tile moves
+     * into the tile that absorbs it, so merging never discards content.
+     */
+    function applyPlan(kids, plan, component, models) {
+      const used = new Set();
+      plan.tiles.forEach((t) => {
+        if (t.from) {
+          used.add(t.from);
+        }
+        t.absorb.forEach((n) => used.add(n));
+      });
+      plan.removed.forEach((n) => used.add(n));
+      const spare = kids.filter((kid, i) => !used.has(i + 1));
+
+      const absorb = function (target, source) {
+        const content = isTile(source) ? tileSlot(source).components : [source];
+        if (isTile(source)) {
+          delete models[source.uuid];
+        }
+        if (!content.length) {
+          return target;
+        }
+        let holder = target;
+        if (!isTile(holder)) {
+          holder = newTile(component, models);
+          tileSlot(holder).components.push(target);
+        }
+        content.forEach((item) => tileSlot(holder).components.push(item));
+        return holder;
+      };
+
+      const next = plan.tiles.map(function (t) {
+        let node = (t.from && kids[t.from - 1]) || spare.shift() || newTile(component, models);
+        t.absorb.forEach(function (n) {
+          if (kids[n - 1]) {
+            node = absorb(node, kids[n - 1]);
+          }
+        });
+        return node;
+      });
+      plan.removed.forEach(function (n) {
+        if (kids[n - 1]) {
+          dropModels(kids[n - 1], models);
+        }
+      });
+      return next.concat(spare);
+    }
+
+    /** A change that keeps the layout and only repairs the child list. */
+    function keepLayout(model) {
+      const numbers = Model.tiles(model).map((t) => t.n);
+      const canonical = Model.canonical(model);
+      return {
+        model: canonical,
+        plan: { tiles: numbers.map((n) => ({ from: n, absorb: [] })), removed: [] },
+      };
+    }
+
+    /**
+     * Writes a change to the Canvas store.
+     *
+     * @return {boolean}
+     *   FALSE when Canvas did not offer what is needed.
+     */
+    function write(uuid, change) {
+      const api = canvasApi();
+      if (!api) {
+        return false;
+      }
+      const state = api.store.getState();
+      const component = tileComponent(state);
+      const layer = present(state);
+      const layout = JSON.parse(JSON.stringify(layer.layout));
+      const models = JSON.parse(JSON.stringify(layer.model));
+      const node = findNode(layout, uuid);
+      if (!component || !node || !node.slots || !node.slots.length || !models[uuid]) {
+        return false;
+      }
+      const slot = node.slots[0];
+      slot.components = applyPlan(slot.components, change.plan, component, models);
+      const areas = Model.serialize(change.model);
+      models[uuid].resolved = Object.assign({}, models[uuid].resolved, { areas });
+      // Canvas keeps a copy of a plain value on the prop source, and builds
+      // the settings form from that copy.
+      const source = models[uuid].source;
+      if (source && source.areas) {
+        source.areas = Object.assign({}, source.areas, { value: areas });
+      }
+      api.store.dispatch({
+        type: 'layoutModel/setLayoutModel',
+        payload: { layout, model: models, updatePreview: true },
+      });
+      // Canvas rebuilds the settings form when the selection changes. Select
+      // the grid again so the form holds the values just written.
+      const select = api.componentSelectionUtils.setSelectedComponent;
+      select(null);
+      setTimeout(() => select(uuid), RESELECT_MS);
+      return true;
+    }
+
+    /* ---- Field ---------------------------------------------------------- */
+
+    function TilesField(props) {
+      const api = canvasApi();
+      // Hooks must run in the same order on every render, so the store hooks
+      // live in a child that is only rendered when the store exists.
+      if (!api) {
+        return h(Original, props);
+      }
+      return h(ConnectedField, { inputProps: props, api });
+    }
+
+    function ConnectedField({ inputProps, api }) {
+      const uuid = React.useRef(selectedUuid(api.store.getState())).current;
+      const snap = window.Redux.useSelector((state) => snapshot(state, uuid));
+      // Not a grid the store knows about: show the plain input.
+      if (!snap) {
+        return h(Original, inputProps);
+      }
+      const parts = JSON.parse(snap);
+      return h('div', { className: 'canvas-tiles-editor' },
+        h('div', { className: 'canvas-tiles-editor__native' }, h(Original, inputProps)),
+        h(GridEditor, { uuid, value: parts[0], kids: parts[1] })
       );
     }
 
-    /** Renders one miniature or full grid of tiles. */
-    function tileStyle(name) {
-      return { gridArea: name };
+    /* ---- Grid editor ---------------------------------------------------- */
+
+    function areaName(n) {
+      return n ? 't' + n : '.';
     }
 
     function areasOf(model) {
-      return model.rows.map((row) => '"' + row.join(' ') + '"').join(' ');
-    }
-
-    function cellNumber(name) {
-      return String(parseInt(name.slice(1), 10));
+      return model.rows.map((row) => '"' + row.map(areaName).join(' ') + '"').join(' ');
     }
 
     function Preset({ preset, pressed, onPick }) {
@@ -119,7 +297,7 @@
           gridTemplateColumns: 'repeat(' + model.rows[0].length + ', 1fr)',
           gridTemplateRows: 'repeat(' + model.rows.length + ', 1fr)',
         },
-      }, Model.tiles(model).map((t) => h('span', { key: t.name, style: tileStyle(t.name) })));
+      }, Model.tiles(model).map((t) => h('span', { key: t.n, style: { gridArea: areaName(t.n) } })));
     }
 
     function inRect(t, rect) {
@@ -133,13 +311,20 @@
       };
     }
 
-    function GridEditor({ value, onChange }) {
-      const model = Model.parse(value);
+    function GridEditor({ uuid, value, kids }) {
+      const model = Model.parse(value) || Model.parse(Model.DEFAULT);
       const tiles = Model.tiles(model);
       const rowCount = model.rows.length;
       const colCount = model.rows[0].length;
+      const lastNumber = tiles.reduce((max, t) => Math.max(max, t.n), 0);
+      const missing = tiles.filter((t) => t.n > kids.length).length;
+      const extra = Math.max(0, kids.length - lastNumber);
 
-      const [sel, setSel] = React.useState(null);
+      const [sel, setSel] = React.useState(function () {
+        const kept = restore && restore.uuid === uuid ? restore.rect : null;
+        restore = null;
+        return kept;
+      });
       const anchor = React.useRef(null);
       const dragging = React.useRef(false);
 
@@ -149,6 +334,16 @@
 
       const modelRef = React.useRef(model);
       modelRef.current = model;
+
+      // A grid that was just placed has a layout but no tiles yet.
+      React.useEffect(function () {
+        if (kids.length === 0 && !filled.has(uuid)) {
+          filled.add(uuid);
+          if (!write(uuid, keepLayout(modelRef.current))) {
+            filled.delete(uuid);
+          }
+        }
+      }, [uuid, kids]);
 
       // End a drag wherever the pointer is released.
       React.useEffect(function () {
@@ -161,18 +356,29 @@
         };
       }, []);
 
-      const commit = (next, nextSel) => {
-        if (!next) {
+      const commit = (change, nextSel) => {
+        if (!change) {
           return;
         }
+        restore = nextSel ? { uuid, rect: nextSel } : null;
         setSel(nextSel || null);
-        onChange(Model.serialize(next));
+        write(uuid, change);
       };
 
-      const tileAt = (name) => tiles.find((t) => t.name === name);
+      const tileAt = (name) => tiles.find((t) => areaName(t.n) === name);
       const extendTo = (t) => {
         if (anchor.current) {
           setSel(Model.expandRect(modelRef.current, union(anchor.current, t)));
+        }
+      };
+      const pick = (t, e) => {
+        if (e.shiftKey && rect) {
+          anchor.current = rect;
+          extendTo(t);
+        }
+        else {
+          anchor.current = { r0: t.r0, c0: t.c0, r1: t.r1, c1: t.c1 };
+          setSel(anchor.current);
         }
       };
 
@@ -185,14 +391,7 @@
         if (e.target.hasPointerCapture && e.target.hasPointerCapture(e.pointerId)) {
           e.target.releasePointerCapture(e.pointerId);
         }
-        if (e.shiftKey && rect) {
-          anchor.current = rect;
-          extendTo(t);
-        }
-        else {
-          anchor.current = { r0: t.r0, c0: t.c0, r1: t.r1, c1: t.c1 };
-          setSel(anchor.current);
-        }
+        pick(t, e);
         dragging.current = true;
       };
 
@@ -218,16 +417,8 @@
 
       // Keyboard activation fires click without pointerdown (detail === 0).
       const onTileClick = (t) => (e) => {
-        if (e.detail !== 0) {
-          return;
-        }
-        if (e.shiftKey && rect) {
-          anchor.current = rect;
-          extendTo(t);
-        }
-        else {
-          anchor.current = { r0: t.r0, c0: t.c0, r1: t.r1, c1: t.c1 };
-          setSel(anchor.current);
+        if (e.detail === 0) {
+          pick(t, e);
         }
       };
 
@@ -240,21 +431,12 @@
 
       const addRow = Model.addRow(model);
       const addCol = Model.addColumn(model);
-      const freeReason = 'No free tiles left (' + Model.MAX_CELLS + ' maximum)';
-      const addRowTitle = addRow ? 'Add row' : freeReason;
-      const addColTitle = addCol ? 'Add column'
-        : (colCount >= Model.MAX_COLUMNS ? 'Maximum of ' + Model.MAX_COLUMNS + ' columns' : freeReason);
+      const addColTitle = addCol ? 'Add column' : 'Maximum of ' + Model.MAX_COLUMNS + ' columns';
 
       const single = selected.length === 1 ? selected[0] : null;
-      const canMerge = selected.length >= 2;
-      const canSplit = !!single && Model.canSplit(model, single.name);
-
-      const doMerge = () => {
-        commit(Model.merge(model, rect), rect);
-      };
-      const doSplit = () => {
-        commit(Model.split(model, single.name), null);
-      };
+      const merged = rect ? Model.merge(model, rect) : null;
+      const canMerge = !!merged && selected.length >= 2;
+      const canSplit = !!single && Model.canSplit(model, single.n);
 
       const removeBtn = (kind, i, onClick) => h('button', {
         key: kind + i,
@@ -268,13 +450,30 @@
       const repeat = (n) => 'repeat(' + n + ', 1fr)';
       const range = (n) => Array.from({ length: n }, (_, i) => i);
 
+      const notes = [];
+      if (missing && kids.length) {
+        notes.push(h('p', { key: 'missing', className: 'canvas-tiles-editor__note' },
+          missing === 1 ? '1 position has no tile. ' : missing + ' positions have no tile. ',
+          h('button', {
+            type: 'button',
+            className: 'canvas-tiles-editor__link',
+            onClick: () => commit(keepLayout(model), null),
+          }, missing === 1 ? 'Add the missing tile' : 'Add the missing tiles')
+        ));
+      }
+      if (extra) {
+        notes.push(h('p', { key: 'extra', className: 'canvas-tiles-editor__note' },
+          (extra === 1 ? '1 item has' : extra + ' items have')
+          + ' no position and follow below the grid. Add a row or a column to place them.'));
+      }
+
       return h('div', { className: 'canvas-tiles-editor__grid-editor', onKeyDown },
         h('div', { className: 'canvas-tiles-editor__presets', role: 'group', 'aria-label': 'Layout presets' },
           Model.PRESETS.map((p) => h(Preset, {
-            key: p.id,
+            key: p.label,
             preset: p,
             pressed: Model.serialize(model) === p.areas,
-            onPick: (areas) => { setSel(null); onChange(areas); },
+            onPick: (areas) => commit(Model.applyPreset(model, areas), null),
           }))
         ),
         h('div', { className: 'canvas-tiles-editor__frame' },
@@ -299,18 +498,19 @@
             onClick: (e) => { if (e.target === e.currentTarget) { setSel(null); } },
           }, tiles.map((t) => {
             const isSel = selected.indexOf(t) !== -1;
+            const state = t.n > kids.length ? ' is-missing' : (kids[t.n - 1] === '1' ? ' has-content' : '');
             return h('button', {
-              key: t.name,
+              key: t.n,
               type: 'button',
-              'data-tile': t.name,
-              className: 'canvas-tiles-editor__tile' + (isSel ? ' is-selected' : ''),
+              'data-tile': areaName(t.n),
+              className: 'canvas-tiles-editor__tile' + (isSel ? ' is-selected' : '') + state,
               'aria-pressed': isSel ? 'true' : 'false',
-              'aria-label': "Tile " + cellNumber(t.name),
-              style: tileStyle(t.name),
+              'aria-label': 'Tile ' + t.n + (state === ' has-content' ? ', has content' : ''),
+              style: { gridArea: areaName(t.n) },
               onPointerDown: onPointerDown(t),
               onPointerEnter: onPointerEnter(t),
               onClick: onTileClick(t),
-            }, h('span', { className: 'canvas-tiles-editor__number' }, cellNumber(t.name)));
+            }, h('span', { className: 'canvas-tiles-editor__number' }, String(t.n)));
           })),
           h('button', {
             type: 'button',
@@ -324,24 +524,25 @@
             type: 'button',
             className: 'canvas-tiles-editor__add canvas-tiles-editor__add--row',
             'aria-label': 'Add row',
-            title: addRowTitle,
-            disabled: !addRow,
+            title: 'Add row',
             onClick: () => commit(addRow, null),
           }, '+')
         ),
         h('div', { className: 'canvas-tiles-editor__actions' },
           h('button', {
             type: 'button', className: 'canvas-tiles-editor__button',
-            disabled: !canMerge, onClick: doMerge,
+            disabled: !canMerge, onClick: () => commit(merged, rect),
             title: canMerge ? 'Merge selected tiles' : 'Select two or more tiles to merge',
           }, 'Merge'),
           h('button', {
             type: 'button', className: 'canvas-tiles-editor__button',
-            disabled: !canSplit, onClick: doSplit,
+            disabled: !canSplit, onClick: () => commit(Model.split(model, single.n), null),
             title: canSplit ? 'Split into single tiles' : 'Select one merged tile to split',
           }, 'Split'),
-          h('span', { className: 'canvas-tiles-editor__count' }, tiles.length + ' of ' + Model.MAX_CELLS + ' tiles')
-        )
+          h('span', { className: 'canvas-tiles-editor__count' },
+            tiles.length === 1 ? '1 tile' : tiles.length + ' tiles')
+        ),
+        notes
       );
     }
 

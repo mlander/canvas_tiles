@@ -127,6 +127,22 @@
   outline-offset: -1px;
 }
 
+/* A tile that holds content shows a dot; a position without a tile is dashed. */
+.canvas-tiles-editor__tile.has-content::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  margin: auto 0 2px auto;
+  border-radius: 50%;
+  background: var(--accent-9, #3e63dd);
+  pointer-events: none;
+}
+
+.canvas-tiles-editor__tile.is-missing {
+  background: transparent;
+  border-style: dashed;
+}
+
 .canvas-tiles-editor__number {
   font-size: var(--font-size-1, 12px);
   color: var(--gray-11, #666);
@@ -209,6 +225,23 @@
   margin-left: auto;
   font-size: var(--font-size-1, 12px);
   color: var(--gray-11, #666);
+}
+
+.canvas-tiles-editor__note {
+  margin: 0;
+  font-size: var(--font-size-1, 12px);
+  line-height: 1.4;
+  color: var(--gray-11, #666);
+}
+
+.canvas-tiles-editor__link {
+  padding: 0;
+  font: inherit;
+  color: var(--accent-11, #3a5bc7);
+  text-decoration: underline;
+  background: none;
+  border: 0;
+  cursor: pointer;
 }
 
 @media (prefers-reduced-motion: reduce) {

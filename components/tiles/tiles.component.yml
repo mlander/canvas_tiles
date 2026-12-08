@@ -14,7 +14,7 @@ props:
       description: 'Drag across tiles to select them, then merge them into one.'
       x-canvas-tiles: areas
       examples:
-        - 'c01 c02 | c03 c04'
+        - 't1 t2 | t3 t4'
     gap:
       type: string
       title: Gap
@@ -31,51 +31,6 @@ props:
       examples:
         - medium
 slots:
-  c01:
-    title: "Tile 1"
-  c02:
-    title: "Tile 2"
-  c03:
-    title: "Tile 3"
-  c04:
-    title: "Tile 4"
-  c05:
-    title: "Tile 5"
-  c06:
-    title: "Tile 6"
-  c07:
-    title: "Tile 7"
-  c08:
-    title: "Tile 8"
-  c09:
-    title: "Tile 9"
-  c10:
-    title: "Tile 10"
-  c11:
-    title: "Tile 11"
-  c12:
-    title: "Tile 12"
-  c13:
-    title: "Tile 13"
-  c14:
-    title: "Tile 14"
-  c15:
-    title: "Tile 15"
-  c16:
-    title: "Tile 16"
-  c17:
-    title: "Tile 17"
-  c18:
-    title: "Tile 18"
-  c19:
-    title: "Tile 19"
-  c20:
-    title: "Tile 20"
-  c21:
-    title: "Tile 21"
-  c22:
-    title: "Tile 22"
-  c23:
-    title: "Tile 23"
-  c24:
-    title: "Tile 24"
+  tiles:
+    title: Tiles
+    description: 'Each component placed here is one tile of the grid, in order.'

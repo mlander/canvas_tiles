@@ -6,13 +6,13 @@
 .canvas-tiles--gap-small { gap: 0.5rem; }
 .canvas-tiles--gap-medium { gap: 1.5rem; }
 .canvas-tiles--gap-large { gap: 3rem; }
-.canvas-tiles__tile { min-width: 0; }
+.canvas-tiles > * { min-width: 0; }
 
-/* On narrow screens the tiles stack in source order. */
+/* On narrow screens the tiles follow each other in source order. */
 @media (max-width: 40rem) {
   .canvas-tiles {
     grid-template-areas: none !important;
     grid-template-columns: minmax(0, 1fr) !important;
   }
-  .canvas-tiles__tile { grid-area: auto !important; }
+  .canvas-tiles > * { grid-area: auto !important; }
 }
