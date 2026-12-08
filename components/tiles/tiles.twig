@@ -1,0 +1,39 @@
+{#
+  The layout is a grid-template-areas value with rows separated by "|", for
+  example "c01 c01 c02 | c03 c04 c02". Each area name is also a slot name, so
+  cells that share a name render as one tile. Twig block names are static,
+  hence one line per slot in the pool.
+#}
+{% set layout = areas matches '/^[c0-9. |]+$/' ? areas : 'c01 c02' %}
+{% set rows = layout|split('|') %}
+{% set template = [] %}
+{% for row in rows %}
+  {% set template = template|merge(['"' ~ row|trim ~ '"']) %}
+{% endfor %}
+{% set columns = rows|first|trim|split(' ')|length %}
+<div{{ attributes.addClass('canvas-tiles', 'canvas-tiles--gap-' ~ (gap|default('medium'))) }} style="grid-template-areas: {{ template|join(' ') }}; grid-template-columns: repeat({{ columns }}, minmax(0, 1fr));">
+  {% if 'c01' in layout %}<div class="canvas-tiles__tile" style="grid-area: c01;">{% block c01 %}{% endblock %}</div>{% endif %}
+  {% if 'c02' in layout %}<div class="canvas-tiles__tile" style="grid-area: c02;">{% block c02 %}{% endblock %}</div>{% endif %}
+  {% if 'c03' in layout %}<div class="canvas-tiles__tile" style="grid-area: c03;">{% block c03 %}{% endblock %}</div>{% endif %}
+  {% if 'c04' in layout %}<div class="canvas-tiles__tile" style="grid-area: c04;">{% block c04 %}{% endblock %}</div>{% endif %}
+  {% if 'c05' in layout %}<div class="canvas-tiles__tile" style="grid-area: c05;">{% block c05 %}{% endblock %}</div>{% endif %}
+  {% if 'c06' in layout %}<div class="canvas-tiles__tile" style="grid-area: c06;">{% block c06 %}{% endblock %}</div>{% endif %}
+  {% if 'c07' in layout %}<div class="canvas-tiles__tile" style="grid-area: c07;">{% block c07 %}{% endblock %}</div>{% endif %}
+  {% if 'c08' in layout %}<div class="canvas-tiles__tile" style="grid-area: c08;">{% block c08 %}{% endblock %}</div>{% endif %}
+  {% if 'c09' in layout %}<div class="canvas-tiles__tile" style="grid-area: c09;">{% block c09 %}{% endblock %}</div>{% endif %}
+  {% if 'c10' in layout %}<div class="canvas-tiles__tile" style="grid-area: c10;">{% block c10 %}{% endblock %}</div>{% endif %}
+  {% if 'c11' in layout %}<div class="canvas-tiles__tile" style="grid-area: c11;">{% block c11 %}{% endblock %}</div>{% endif %}
+  {% if 'c12' in layout %}<div class="canvas-tiles__tile" style="grid-area: c12;">{% block c12 %}{% endblock %}</div>{% endif %}
+  {% if 'c13' in layout %}<div class="canvas-tiles__tile" style="grid-area: c13;">{% block c13 %}{% endblock %}</div>{% endif %}
+  {% if 'c14' in layout %}<div class="canvas-tiles__tile" style="grid-area: c14;">{% block c14 %}{% endblock %}</div>{% endif %}
+  {% if 'c15' in layout %}<div class="canvas-tiles__tile" style="grid-area: c15;">{% block c15 %}{% endblock %}</div>{% endif %}
+  {% if 'c16' in layout %}<div class="canvas-tiles__tile" style="grid-area: c16;">{% block c16 %}{% endblock %}</div>{% endif %}
+  {% if 'c17' in layout %}<div class="canvas-tiles__tile" style="grid-area: c17;">{% block c17 %}{% endblock %}</div>{% endif %}
+  {% if 'c18' in layout %}<div class="canvas-tiles__tile" style="grid-area: c18;">{% block c18 %}{% endblock %}</div>{% endif %}
+  {% if 'c19' in layout %}<div class="canvas-tiles__tile" style="grid-area: c19;">{% block c19 %}{% endblock %}</div>{% endif %}
+  {% if 'c20' in layout %}<div class="canvas-tiles__tile" style="grid-area: c20;">{% block c20 %}{% endblock %}</div>{% endif %}
+  {% if 'c21' in layout %}<div class="canvas-tiles__tile" style="grid-area: c21;">{% block c21 %}{% endblock %}</div>{% endif %}
+  {% if 'c22' in layout %}<div class="canvas-tiles__tile" style="grid-area: c22;">{% block c22 %}{% endblock %}</div>{% endif %}
+  {% if 'c23' in layout %}<div class="canvas-tiles__tile" style="grid-area: c23;">{% block c23 %}{% endblock %}</div>{% endif %}
+  {% if 'c24' in layout %}<div class="canvas-tiles__tile" style="grid-area: c24;">{% block c24 %}{% endblock %}</div>{% endif %}
+</div>

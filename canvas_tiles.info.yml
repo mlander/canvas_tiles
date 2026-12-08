@@ -1,0 +1,7 @@
+name: 'Canvas Tiles'
+type: module
+description: 'Experimental grid layout component for Drupal Canvas: build rows and columns, merge tiles into larger ones.'
+package: Drupal Canvas
+core_version_requirement: ^11.3
+dependencies:
+  - canvas:canvas

@@ -1,0 +1,222 @@
+/* Canvas Tiles grid editor. Uses Radix Themes tokens, each with a fallback. */
+
+.canvas-tiles-editor__native {
+  display: none;
+}
+
+.canvas-tiles-editor__grid-editor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3, 12px);
+  font-family: var(--default-font-family, inherit);
+  color: var(--gray-12, inherit);
+}
+
+/* Shared reset for every control. */
+.canvas-tiles-editor button {
+  font-family: inherit;
+  margin: 0;
+}
+
+.canvas-tiles-editor button:focus-visible {
+  outline: 2px solid var(--accent-9, #3e63dd);
+  outline-offset: 1px;
+}
+
+/* Presets */
+.canvas-tiles-editor__presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2, 8px);
+}
+
+.canvas-tiles-editor__preset {
+  display: grid;
+  gap: 2px;
+  box-sizing: border-box;
+  width: 40px;
+  height: 28px;
+  padding: 3px;
+  background: var(--color-panel-solid, transparent);
+  border: 1px solid var(--gray-a6, rgba(128, 128, 128, 0.3));
+  border-radius: var(--radius-2, 4px);
+  cursor: pointer;
+  transition: border-color 120ms, background-color 120ms;
+}
+
+.canvas-tiles-editor__preset span {
+  background: var(--gray-a5, rgba(128, 128, 128, 0.25));
+  border-radius: 1px;
+}
+
+.canvas-tiles-editor__preset:hover {
+  background: var(--accent-a3, rgba(62, 99, 221, 0.12));
+}
+
+.canvas-tiles-editor__preset[aria-pressed="true"] {
+  outline: 2px solid var(--accent-9, #3e63dd);
+  outline-offset: -1px;
+}
+
+.canvas-tiles-editor__preset[aria-pressed="true"] span {
+  background: var(--accent-9, #3e63dd);
+}
+
+/* Frame: remove rails above/left, add buttons right/below the diagram. */
+.canvas-tiles-editor__frame {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) 20px;
+  grid-template-rows: 20px auto 20px;
+  gap: 4px;
+  max-width: 100%;
+}
+
+.canvas-tiles-editor__diagram {
+  grid-column: 2;
+  grid-row: 2;
+  display: grid;
+  gap: 4px;
+  aspect-ratio: 16 / 10;
+  max-width: 100%;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
+
+.canvas-tiles-editor__rail {
+  display: grid;
+  gap: 4px;
+}
+
+.canvas-tiles-editor__rail--cols {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.canvas-tiles-editor__rail--rows {
+  grid-column: 1;
+  grid-row: 2;
+}
+
+/* Tiles */
+.canvas-tiles-editor__tile {
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-start;
+  min-width: 0;
+  min-height: 0;
+  padding: var(--space-1, 4px) var(--space-2, 8px);
+  background: var(--gray-a3, rgba(128, 128, 128, 0.12));
+  border: 1px solid var(--gray-a6, rgba(128, 128, 128, 0.3));
+  border-radius: var(--radius-3, 6px);
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-user-drag: none;
+  touch-action: none;
+  transition: background-color 120ms, outline-color 120ms;
+}
+
+.canvas-tiles-editor__tile:hover {
+  background: var(--accent-a3, rgba(62, 99, 221, 0.12));
+}
+
+.canvas-tiles-editor__tile.is-selected {
+  background: var(--accent-a4, rgba(62, 99, 221, 0.2));
+  outline: 2px solid var(--accent-9, #3e63dd);
+  outline-offset: -1px;
+}
+
+.canvas-tiles-editor__number {
+  font-size: var(--font-size-1, 12px);
+  color: var(--gray-11, #666);
+  pointer-events: none;
+}
+
+/* Add / remove controls: quiet until hovered or focused. */
+.canvas-tiles-editor__add,
+.canvas-tiles-editor__remove {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  font-size: var(--font-size-2, 14px);
+  line-height: 1;
+  color: var(--gray-11, #666);
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-2, 4px);
+  cursor: pointer;
+  transition: color 120ms, background-color 120ms;
+}
+
+.canvas-tiles-editor__add:hover,
+.canvas-tiles-editor__add:focus-visible,
+.canvas-tiles-editor__remove:hover,
+.canvas-tiles-editor__remove:focus-visible {
+  color: var(--accent-11, #3a5bc7);
+  background: var(--accent-a3, rgba(62, 99, 221, 0.12));
+}
+
+.canvas-tiles-editor__add:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+  background: transparent;
+  color: var(--gray-11, #666);
+}
+
+.canvas-tiles-editor__add--column {
+  grid-column: 3;
+  grid-row: 2;
+}
+
+.canvas-tiles-editor__add--row {
+  grid-column: 2;
+  grid-row: 3;
+}
+
+/* Action bar */
+.canvas-tiles-editor__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2, 8px);
+}
+
+.canvas-tiles-editor__button {
+  padding: var(--space-1, 4px) var(--space-3, 12px);
+  font-size: var(--font-size-1, 12px);
+  font-weight: 500;
+  color: var(--accent-11, #3a5bc7);
+  background: var(--accent-a3, rgba(62, 99, 221, 0.12));
+  border: 0;
+  border-radius: var(--radius-2, 4px);
+  cursor: pointer;
+  transition: background-color 120ms;
+}
+
+.canvas-tiles-editor__button:hover:not(:disabled) {
+  background: var(--accent-a4, rgba(62, 99, 221, 0.2));
+}
+
+.canvas-tiles-editor__button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.canvas-tiles-editor__count {
+  margin-left: auto;
+  font-size: var(--font-size-1, 12px);
+  color: var(--gray-11, #666);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .canvas-tiles-editor__preset,
+  .canvas-tiles-editor__tile,
+  .canvas-tiles-editor__add,
+  .canvas-tiles-editor__remove,
+  .canvas-tiles-editor__button {
+    transition: none;
+  }
+}

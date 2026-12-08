@@ -1,0 +1,18 @@
+.canvas-tiles {
+  display: grid;
+  grid-auto-rows: minmax(4rem, auto);
+}
+.canvas-tiles--gap-none { gap: 0; }
+.canvas-tiles--gap-small { gap: 0.5rem; }
+.canvas-tiles--gap-medium { gap: 1.5rem; }
+.canvas-tiles--gap-large { gap: 3rem; }
+.canvas-tiles__tile { min-width: 0; }
+
+/* On narrow screens the tiles stack in source order. */
+@media (max-width: 40rem) {
+  .canvas-tiles {
+    grid-template-areas: none !important;
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  .canvas-tiles__tile { grid-area: auto !important; }
+}

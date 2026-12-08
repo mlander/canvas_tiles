@@ -1,0 +1,9 @@
+editor:
+  js:
+    js/tiles-model.js: {}
+    js/tiles-editor.js: {}
+  css:
+    component:
+      css/tiles-editor.css: {}
+  dependencies:
+    - core/drupal
