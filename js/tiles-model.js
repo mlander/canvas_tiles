@@ -590,6 +590,49 @@
     return { base: change.model, overrides };
   }
 
+  /** Gives a tile the first empty cell, or a new row of its own. */
+  function seat(model, n) {
+    const rows = cloneRows(model.rows);
+    for (const row of rows) {
+      const free = row.indexOf(0);
+      if (free !== -1) {
+        row[free] = n;
+        return build(rows, model.cols);
+      }
+    }
+    rows.push(rows[0].map(() => n));
+    return build(rows, model.cols);
+  }
+
+  /**
+   * Brings a layout in line with a tile list that changed outside the editor.
+   *
+   * @param {{base: Object, overrides: Object}} layout
+   *   The layout before the change.
+   * @param {Array<?number>} froms
+   *   Per tile of the new list, in order: the number it had before, or null
+   *   for a tile that is new.
+   *
+   * @return {?{base: Object, overrides: Object}}
+   *   The layout in which every remaining tile kept its cells, the cells of
+   *   a deleted tile are empty and every new tile has a place. Null when no
+   *   tile of the old layout is left.
+   */
+  function follow(layout, froms) {
+    const plan = { tiles: froms.map((from) => ({ from, absorb: [] })), removed: [] };
+    let base = remap(layout.base, plan);
+    if (!base) {
+      return null;
+    }
+    const placed = new Set(tiles(base).map((t) => t.n));
+    froms.forEach((_, i) => {
+      if (!placed.has(i + 1)) {
+        base = seat(base, i + 1);
+      }
+    });
+    return applyBase(layout, { model: base, plan });
+  }
+
   /** Tile numbers up to total that an arrangement does not place. */
   function unplaced(model, total) {
     const placed = new Set(tiles(model).map((t) => t.n));
@@ -651,6 +694,6 @@
     merge, canSplit, split, addRow, addColumn, removeRow, removeColumn,
     applyPreset, swap,
     shares, resizeColumn, equalColumns,
-    applyBase, remap, place, unplaced, flow, orderDiffers,
+    applyBase, remap, place, unplaced, flow, orderDiffers, follow,
   };
 });

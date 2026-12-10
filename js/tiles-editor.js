@@ -65,9 +65,10 @@
       return;
     }
 
-    // Grids already filled with tiles once in this page session. A grid is
-    // filled a single time, so undoing the fill does not trigger it again.
-    const filled = new Set();
+    // States of a grid known to be in order, and the layout that repairs a
+    // state that is not. A state is the layout string and the list of tiles.
+    const inOrder = new Set();
+    const repairs = new Map();
     // Selection to show again after Canvas rebuilds the form.
     let restore = null;
     // The breakpoint each grid shows, kept while Canvas rebuilds the form.
@@ -354,6 +355,10 @@
       });
     }
 
+    function stateKey(uuid, value, ids) {
+      return uuid + '\n' + value + '\n' + ids.join(',');
+    }
+
     /** A plan that keeps every tile of an arrangement as it is. */
     function identity(model) {
       return { tiles: Model.tiles(model).map((t) => ({ from: t.n, absorb: [] })), removed: [] };
@@ -366,9 +371,10 @@
      *   The grid.
      * @param {{layout: string, plan: Object}} change
      *   The new layout string and how its tiles follow from the old ones.
-     * @param {{like: ?number, retype: ?{numbers: number[], id: string}}} [opts]
+     * @param {{like: ?number, retype: ?{numbers: number[], id: string}, quiet: ?boolean}} [opts]
      *   like: number of the tile that new tiles copy. retype: tiles to turn
-     *   into another type.
+     *   into another type. quiet: the settings form is only rebuilt when it
+     *   is the form of this grid.
      *
      * @return {boolean}
      *   FALSE when Canvas did not offer what is needed.
@@ -410,10 +416,14 @@
       if (source && source[prop]) {
         source[prop] = Object.assign({}, source[prop], { value: change.layout });
       }
+      inOrder.add(stateKey(uuid, change.layout, kids.map((kid) => kid.uuid)));
       api.store.dispatch({
         type: 'layoutModel/setLayoutModel',
         payload: { layout, model: models, updatePreview: true },
       });
+      if (opts && opts.quiet && selectedUuid(state) !== uuid) {
+        return true;
+      }
       // Canvas rebuilds the settings form when the selection changes. Select
       // the grid again so the form holds the values just written.
       const select = api.componentSelectionUtils.setSelectedComponent;
@@ -421,6 +431,190 @@
       setTimeout(() => select(uuid), RESELECT_MS);
       return true;
     }
+
+    /* ---- Changes made outside the grid editor --------------------------- */
+
+    /** Every grid of a layout: its layout string and its tiles, by UUID. */
+    function gridsIn(layer) {
+      const found = new Map();
+      const grids = settings().grids || {};
+      const visit = function (nodes) {
+        (nodes || []).forEach(function (node) {
+          const info = node.nodeType === 'component' && node.slots && node.slots.length
+            ? grids[typeOf(node)] : null;
+          const data = info && layer.model[node.uuid];
+          if (data && data.resolved) {
+            found.set(node.uuid, {
+              value: data.resolved[info.prop] || '',
+              ids: node.slots[0].components.map((kid) => kid.uuid),
+            });
+          }
+          visit(node.components);
+          visit(node.slots);
+        });
+      };
+      visit(layer.layout);
+      return found;
+    }
+
+    /**
+     * Per tile of the new list: the number it had in the old list, or null.
+     *
+     * A component that takes the position of one that is gone continues it.
+     */
+    function fromsOf(oldIds, newIds) {
+      const numbers = new Map(oldIds.map((id, i) => [id, i + 1]));
+      const kept = new Set(newIds.filter((id) => numbers.has(id)));
+      return newIds.map(function (id, i) {
+        if (numbers.has(id)) {
+          return numbers.get(id);
+        }
+        return i < oldIds.length && !kept.has(oldIds[i]) ? i + 1 : null;
+      });
+    }
+
+    /**
+     * The layout a grid needs after a change made outside the grid editor.
+     *
+     * @param {string} uuid
+     *   The grid.
+     * @param {{value: string, ids: string[]}} grid
+     *   Its layout string and tiles now.
+     * @param {?{value: string, ids: string[]}} old
+     *   The same before the change; null when the grid is new.
+     * @param {boolean} wasReady
+     *   Whether the page had been loaded before the change.
+     *
+     * @return {?string}
+     *   The layout string, or null when the grid is fine as it is.
+     */
+    function repairFor(uuid, grid, old, wasReady) {
+      const parsed = Model.parseLayout(grid.value);
+      if (!parsed) {
+        return null;
+      }
+      // A grid that was just added: same layout, now with tiles.
+      if (!old) {
+        return wasReady && !grid.ids.length ? grid.value : null;
+      }
+      if (old.value !== grid.value || !inOrder.has(stateKey(uuid, old.value, old.ids))) {
+        return null;
+      }
+      const gone = old.ids.some((id) => grid.ids.indexOf(id) === -1);
+      const fresh = grid.ids.some((id) => old.ids.indexOf(id) === -1);
+      // Tiles that only changed their order trade places.
+      if (!gone && !fresh) {
+        return null;
+      }
+      const followed = Model.follow(parsed, fromsOf(old.ids, grid.ids));
+      return followed ? Model.serializeLayout(followed) : null;
+    }
+
+    /**
+     * Keeps every grid in order when its tiles change outside the grid editor.
+     *
+     * Deleting a tile in Canvas leaves its cells empty, and a component
+     * dropped into a grid gets a place, so no other tile moves. A grid that
+     * was just added gets its tiles.
+     *
+     * Such a repair is an undo step of its own, right after the step of the
+     * user. To the user the two are one: when Undo or Redo stops at the state
+     * between them, the watcher takes the next step in the same direction.
+     */
+    function watch(api) {
+      const history = () => api.store.getState().layoutModel;
+      let lastLayer = null;
+      let lastGrids = new Map();
+      let lastPast = history().past.length;
+      let lastFuture = history().future.length;
+      let busy = false;
+      let stepping = false;
+
+      const step = function (type) {
+        if (stepping) {
+          return;
+        }
+        stepping = true;
+        // After the dispatch that is running now.
+        setTimeout(function () {
+          stepping = false;
+          api.store.dispatch({ type: '@@redux-undo/layoutModel_' + type });
+        }, 0);
+      };
+
+      const check = function () {
+        const layer = present(api.store.getState());
+        if (busy || layer === lastLayer) {
+          return;
+        }
+        const past = history().past.length;
+        const future = history().future.length;
+        const undone = past === lastPast - 1 && future === lastFuture + 1;
+        const redone = past === lastPast + 1 && future === lastFuture - 1;
+        const wasReady = !!lastLayer && lastLayer.isInitialized;
+        const before = lastGrids;
+        const now = gridsIn(layer);
+        lastLayer = layer;
+        lastGrids = now;
+        lastPast = past;
+        lastFuture = future;
+        busy = true;
+        try {
+          now.forEach(function (grid, uuid) {
+            const key = stateKey(uuid, grid.value, grid.ids);
+            if (inOrder.has(key)) {
+              return;
+            }
+            const known = repairs.get(key) || null;
+            if (known && undone && past > 0) {
+              step('UNDO');
+              return;
+            }
+            if (known && redone && future > 0) {
+              step('REDO');
+              return;
+            }
+            // Undo and Redo only lead to states that were seen before, so
+            // nothing new is worked out for them.
+            const next = known
+              || (undone || redone ? null : repairFor(uuid, grid, before.get(uuid), wasReady));
+            if (!next) {
+              inOrder.add(key);
+              return;
+            }
+            const base = Model.parseLayout(next).base;
+            if (write(uuid, { layout: next, plan: identity(base) }, { quiet: true })) {
+              repairs.set(key, next);
+            }
+          });
+        }
+        finally {
+          busy = false;
+        }
+        // Writes made above changed the store; take that as the new start.
+        const after = present(api.store.getState());
+        if (after !== lastLayer) {
+          lastLayer = after;
+          lastGrids = gridsIn(after);
+          lastPast = history().past.length;
+          lastFuture = history().future.length;
+        }
+      };
+      api.store.subscribe(check);
+      check();
+    }
+
+    const watchStarted = Date.now();
+    const watchTimer = setInterval(function () {
+      const api = canvasApi();
+      if (api) {
+        clearInterval(watchTimer);
+        watch(api);
+      }
+      else if (Date.now() - watchStarted > GIVE_UP_MS) {
+        clearInterval(watchTimer);
+      }
+    }, POLL_MS);
 
     /* ---- Field ---------------------------------------------------------- */
 
@@ -554,20 +748,6 @@
 
       const modelRef = React.useRef(model);
       modelRef.current = model;
-      const layoutRef = React.useRef(layout);
-      layoutRef.current = layout;
-
-      // A grid that was just placed has a layout but no tiles yet.
-      React.useEffect(function () {
-        if (kids.length === 0 && !filled.has(uuid)) {
-          filled.add(uuid);
-          const current = layoutRef.current;
-          if (!write(uuid, { layout: Model.serializeLayout(current), plan: identity(current.base) })) {
-            filled.delete(uuid);
-          }
-        }
-      }, [uuid, kids]);
-
       // End a drag wherever the pointer is released.
       React.useEffect(function () {
         const stop = () => { dragging.current = false; };
@@ -869,7 +1049,7 @@
           !drag && link('Make equal', () => setModel(Model.equalColumns(model)))
         );
       }
-      if (missing && kids.length) {
+      if (missing) {
         note('missing')(
           missing === 1 ? '1 position has no tile. ' : missing + ' positions have no tile. ',
           link(missing === 1 ? 'Add the missing tile' : 'Add the missing tiles',
@@ -877,8 +1057,9 @@
         );
       }
       if (extra) {
-        note('extra')((extra === 1 ? '1 item has' : extra + ' items have')
-          + ' no position and follow below the grid. Add a row or a column to place them.');
+        note('extra')(extra === 1
+          ? '1 item has no position and follows below the grid. Add a row or a column to place it.'
+          : extra + ' items have no position and follow below the grid. Add a row or a column to place them.');
       }
       if (override && override.kind === 'inherit') {
         note('inherit')('The default layout is used at this size.');

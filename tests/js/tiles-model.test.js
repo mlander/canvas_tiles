@@ -432,4 +432,34 @@ test('flow, orderDiffers and emptyCells', () => {
   assert.deepStrictEqual(M.emptyCells(p('t1 . | . t2')).map((c) => [c.r0, c.c0]), [[0, 1], [1, 0]]);
 });
 
+test('follow keeps tiles in place when one is deleted by hand', () => {
+  const l = M.parseLayout('t1 t1 t2 | t3 t4 t5 / 6 3 3 @small: t5 | t4 | t3 | t2 | t1');
+  // Tile 2 is gone: 3 becomes 2, 4 becomes 3, 5 becomes 4.
+  const next = M.follow(l, [1, 3, 4, 5]);
+  assert.strictEqual(M.serializeLayout(next), 't1 t1 . | t2 t3 t4 / 6 3 3 @small: t4 | t3 | t2 | t1');
+  // A column or row left without any tile is dropped, its width goes to
+  // the column beside it.
+  const narrow = M.follow(M.parseLayout('t1 t2 | t3 t2 / 4 8'), [1, 3]);
+  assert.strictEqual(M.serializeLayout(narrow), 't1 | t2');
+  const wide = M.follow(M.parseLayout('t1 t1 t2 | t3 t4 t2 / 6 2 4'), [1, 3, 4]);
+  assert.strictEqual(M.serializeLayout(wide), 't1 t1 | t2 t3');
+  // Nothing of the old layout is left.
+  assert.strictEqual(M.follow(M.parseLayout('t1 t2'), []), null);
+  assert.strictEqual(M.follow(M.parseLayout('t1 t2'), [null]), null);
+});
+
+test('follow gives a tile dropped in by hand a place', () => {
+  // A hole takes the new tile, wherever it sits in the list.
+  const holed = M.parseLayout('t1 . | t2 t3 @small: 1');
+  assert.strictEqual(M.serializeLayout(M.follow(holed, [1, null, 2, 3])), 't1 t2 | t3 t4 @small: 1');
+  // Without a hole it gets a row of its own; nothing else moves.
+  const full = M.parseLayout('t1 t2 | t3 t3 @small: t3 | t1 | t2');
+  assert.strictEqual(
+    M.serializeLayout(M.follow(full, [1, null, 2, 3])),
+    't1 t3 | t4 t4 | t2 t2 @small: t4 | t1 | t3'
+  );
+  // A component that replaces another in the same position takes its cells.
+  assert.strictEqual(M.serializeLayout(M.follow(full, [1, 2, 3])), 't1 t2 | t3 t3 @small: t3 | t1 | t2');
+});
+
 console.log('ok ' + count + ' tests');
