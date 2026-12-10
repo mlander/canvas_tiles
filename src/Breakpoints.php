@@ -31,9 +31,11 @@ final class Breakpoints {
   /**
    * Returns the breakpoints in order.
    *
-   * @return list<array{name: string, label: string, mediaQuery: string, columns: int|null}>
+   * @return list<array{name: string, label: string, mediaQuery: string, columns: int|null, measure: string}>
    *   The breakpoints. The columns value is the number of columns tiles use
-   *   at that breakpoint unless a layout says otherwise.
+   *   at that breakpoint unless a layout says otherwise. The measure value is
+   *   "grid" when the query is a condition on the width of the grid, and
+   *   "window" when it stays a media query.
    */
   public function all(): array {
     if ($this->breakpointManager !== NULL) {
@@ -53,6 +55,7 @@ final class Breakpoints {
             'label' => (string) $breakpoint->getLabel(),
             'mediaQuery' => (string) $breakpoint->getMediaQuery(),
             'columns' => is_int($columns) && $columns >= 1 && $columns <= 12 ? $columns : NULL,
+            'measure' => Layout::widthCondition((string) $breakpoint->getMediaQuery()) === NULL ? 'window' : 'grid',
           ];
         }
         return $list;
@@ -61,9 +64,10 @@ final class Breakpoints {
     return [
       [
         'name' => 'small',
-        'label' => 'Small screens',
+        'label' => 'Narrow',
         'mediaQuery' => '(max-width: 40rem)',
         'columns' => 1,
+        'measure' => 'grid',
       ],
     ];
   }

@@ -121,7 +121,7 @@ final class LayoutTest extends UnitTestCase {
     $expected = '.g{grid-template-areas:"t1 t2" "t3 t4";grid-template-columns:repeat(2,minmax(0,1fr))}'
       . '.g>:nth-child(1){grid-area:t1}.g>:nth-child(2){grid-area:t2}'
       . '.g>:nth-child(3){grid-area:t3}.g>:nth-child(4){grid-area:t4}'
-      . '@media (max-width: 40rem){.g{grid-template-areas:none;grid-template-columns:repeat(1,minmax(0,1fr))}'
+      . '@container canvas-tiles (max-width: 40rem){.g{grid-template-areas:none;grid-template-columns:repeat(1,minmax(0,1fr))}'
       . '.g>:nth-child(n){grid-area:auto}}';
     $this->assertSame($expected, $layout->toCss('g', self::small()));
   }
@@ -150,9 +150,9 @@ final class LayoutTest extends UnitTestCase {
     $expected = '.g{grid-template-areas:"t1 t1 t2" "t3 t4 t2";grid-template-columns:minmax(0,6fr) minmax(0,3fr) minmax(0,3fr)}'
       . '.g>:nth-child(1){grid-area:t1}.g>:nth-child(2){grid-area:t2}'
       . '.g>:nth-child(3){grid-area:t3}.g>:nth-child(4){grid-area:t4}'
-      . '@media (max-width: 60rem){.g{grid-template-areas:none;grid-template-columns:repeat(2,minmax(0,1fr))}'
+      . '@container canvas-tiles (max-width: 60rem){.g{grid-template-areas:none;grid-template-columns:repeat(2,minmax(0,1fr))}'
       . '.g>:nth-child(n){grid-area:auto}}'
-      . '@media (max-width: 40rem){.g{grid-template-areas:"t2" "t1" "t3" "t4";grid-template-columns:repeat(1,minmax(0,1fr))}'
+      . '@container canvas-tiles (max-width: 40rem){.g{grid-template-areas:"t2" "t1" "t3" "t4";grid-template-columns:repeat(1,minmax(0,1fr))}'
       . '.g>:nth-child(n){grid-area:auto}'
       . '.g>:nth-child(1){grid-area:t1}.g>:nth-child(2){grid-area:t2}'
       . '.g>:nth-child(3){grid-area:t3}.g>:nth-child(4){grid-area:t4}}';
@@ -174,6 +174,33 @@ final class LayoutTest extends UnitTestCase {
       . '@media (max-width: 40rem)  b{.g{grid-template-areas:none;grid-template-columns:repeat(1,minmax(0,1fr))}'
       . '.g>:nth-child(n){grid-area:auto}}';
     $this->assertSame($expected, $layout->toCss('g', $breakpoints));
+  }
+
+  /**
+   * Tests which media queries become a condition on the width of the grid.
+   */
+  public function testWidthCondition(): void {
+    $this->assertSame('(max-width: 40rem)', Layout::widthCondition('(max-width: 40rem)'));
+    $this->assertSame('(min-width: 700px)', Layout::widthCondition('all and (min-width: 700px)'));
+    $this->assertSame('(min-width: 30em) and (max-width: 60em)', Layout::widthCondition('only screen and (min-width: 30em) and (max-width: 60em)'));
+    $this->assertNull(Layout::widthCondition('print'));
+    $this->assertNull(Layout::widthCondition('(orientation: landscape)'));
+    $this->assertNull(Layout::widthCondition('(max-width: 40rem) and (prefers-reduced-motion: reduce)'));
+    $this->assertNull(Layout::widthCondition('(max-width: 40rem), print'));
+  }
+
+  /**
+   * Tests that a query on something other than a width stays a media query.
+   */
+  public function testOtherQueriesStayMediaQueries(): void {
+    $layout = Layout::parse('t1 t2');
+    $this->assertInstanceOf(Layout::class, $layout);
+    $css = $layout->toCss('g', [
+      ['name' => 'paper', 'mediaQuery' => 'print', 'columns' => 1],
+      ['name' => 'small', 'mediaQuery' => 'all and (max-width: 40rem)', 'columns' => 1],
+    ]);
+    $this->assertStringContainsString('@media print{.g{', $css);
+    $this->assertStringContainsString('@container canvas-tiles (max-width: 40rem){.g{', $css);
   }
 
 }

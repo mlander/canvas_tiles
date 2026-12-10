@@ -4,6 +4,10 @@
 # the machine name of the theme. The group must be "THEME.canvas_tiles". The
 # breakpoints apply in the order of their weight, so with max-width queries
 # the widest comes first.
+#
+# A query made of min-width and max-width only is measured on the grid, not on
+# the window, so a grid in a narrow space changes its layout there. Any other
+# query, such as "print", applies to the window as usual.
 THEME.canvas_tiles.tablet:
   label: Tablet
   mediaQuery: '(max-width: 60rem)'

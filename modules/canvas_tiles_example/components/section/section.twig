@@ -1,5 +1,6 @@
 {% set grid = canvas_tiles(layout) %}
-<section{{ attributes.addClass('tiles-section') }}>
+{# The section is what the grid measures: it is as wide as the grid. #}
+<section{{ attributes.addClass('tiles-section', grid.container) }}>
   {% if heading %}
     <h2 class="tiles-section__heading">{{ heading }}</h2>
   {% endif %}

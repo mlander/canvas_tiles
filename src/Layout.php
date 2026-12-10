@@ -28,6 +28,14 @@ final class Layout {
   public const DEFAULT = 't1 t2 | t3 t4';
 
   /**
+   * The name of the CSS container a grid measures itself against.
+   *
+   * An element with the class "canvas-tiles-container" around the grid is
+   * that container.
+   */
+  public const CONTAINER = 'canvas-tiles';
+
+  /**
    * The largest number of columns a layout may have.
    */
   private const MAX_COLUMNS = 12;
@@ -135,10 +143,14 @@ final class Layout {
     $css .= self::placements($selector, $this->base);
 
     foreach ($breakpoints as $breakpoint) {
-      $media = trim(str_replace(['{', '}', '<', '>', ';'], '', $breakpoint['mediaQuery']));
+      $media = self::cleanQuery($breakpoint['mediaQuery']);
       if ($media === '') {
         continue;
       }
+      // A condition on a width is measured on the grid, anything else on the
+      // window.
+      $width = self::widthCondition($breakpoint['mediaQuery']);
+      $rule = $width === NULL ? '@media ' . $media : '@container ' . self::CONTAINER . ' ' . $width;
       $override = $this->overrides[$breakpoint['name']] ?? NULL;
       if ($override === NULL && is_int($breakpoint['columns'] ?? NULL)) {
         $override = ['type' => 'columns', 'columns' => $breakpoint['columns']];
@@ -148,15 +160,49 @@ final class Layout {
       }
       $reset = $selector . '>:nth-child(n){grid-area:auto}';
       if ($override['type'] === 'columns') {
-        $css .= '@media ' . $media . '{' . $selector
+        $css .= $rule . '{' . $selector
           . '{grid-template-areas:none;grid-template-columns:repeat(' . $override['columns'] . ',minmax(0,1fr))}'
           . $reset . '}';
         continue;
       }
-      $css .= '@media ' . $media . '{' . $selector . '{' . self::gridDeclarations($override['arrangement']) . '}'
+      $css .= $rule . '{' . $selector . '{' . self::gridDeclarations($override['arrangement']) . '}'
         . $reset . self::placements($selector, $override['arrangement']) . '}';
     }
     return $css;
+  }
+
+  /**
+   * Removes the characters that could end a rule or open markup.
+   *
+   * @param string $media_query
+   *   A media query as written in a breakpoints file.
+   *
+   * @return string
+   *   The query, safe to print inside a style element.
+   */
+  private static function cleanQuery(string $media_query): string {
+    return trim(str_replace(['{', '}', '<', '>', ';'], '', $media_query));
+  }
+
+  /**
+   * Reads a media query as a condition on the width of the grid.
+   *
+   * A grid inside a narrow space has to respond to that space, not to the
+   * window. CSS container queries measure an element, but only its size, so
+   * this only accepts queries made of min-width and max-width.
+   *
+   * @param string $media_query
+   *   A media query as written in a breakpoints file. A leading "all and" or
+   *   "screen and" is ignored.
+   *
+   * @return string|null
+   *   The condition for a container query, or NULL when the query asks for
+   *   something other than a width and has to stay a media query.
+   */
+  public static function widthCondition(string $media_query): ?string {
+    $query = (string) preg_replace('/^(only\s+)?(all|screen)\s+and\s+/i', '', self::cleanQuery($media_query));
+    $feature = '\(\s*(min-|max-)?width\s*:\s*[0-9.]+[a-z]*\s*\)';
+    return preg_match('/^' . $feature . '(\s+and\s+' . $feature . ')*$/i', $query) === 1 ? $query : NULL;
   }
 
   /**

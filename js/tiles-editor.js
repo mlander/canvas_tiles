@@ -81,7 +81,7 @@
     /**
      * The breakpoints at which a layout can change, in the order they apply.
      *
-     * @return {Array<{name: string, label: string, mediaQuery: string, columns: ?number}>}
+     * @return {Array<{name: string, label: string, mediaQuery: string, columns: ?number, measure: string}>}
      */
     function breakpoints() {
       return settings().breakpoints || [];
@@ -683,6 +683,31 @@
       }, Model.tiles(model).map((t) => h('span', { key: t.n, style: { gridArea: areaName(t.n) } })));
     }
 
+    /**
+     * Says in plain words when a breakpoint applies.
+     *
+     * @param {{mediaQuery: string, measure: string}} point
+     *   A breakpoint. A condition on a width is measured on the grid itself.
+     */
+    function describe(point) {
+      const query = String(point.mediaQuery || '').replace(/^(only\s+)?(all|screen)\s+and\s+/i, '').trim();
+      if (point.measure !== 'grid') {
+        return 'When the window matches ' + query + ', show';
+      }
+      const max = /\(\s*max-width\s*:\s*([^)]+?)\s*\)/i.exec(query);
+      const min = /\(\s*min-width\s*:\s*([^)]+?)\s*\)/i.exec(query);
+      if (min && max) {
+        return 'When the grid is between ' + min[1] + ' and ' + max[1] + ' wide, show';
+      }
+      if (max) {
+        return 'When the grid is at most ' + max[1] + ' wide, show';
+      }
+      if (min) {
+        return 'When the grid is at least ' + min[1] + ' wide, show';
+      }
+      return 'When the grid matches ' + query + ', show';
+    }
+
     function inRect(t, rect) {
       return rect && t.r0 >= rect.r0 && t.r1 <= rect.r1 && t.c0 >= rect.c0 && t.c1 <= rect.c1;
     }
@@ -1061,12 +1086,6 @@
           ? '1 item has no position and follows below the grid. Add a row or a column to place it.'
           : extra + ' items have no position and follow below the grid. Add a row or a column to place them.');
       }
-      if (override && override.kind === 'inherit') {
-        note('inherit')('The default layout is used at this size.');
-      }
-      if (override && override.kind === 'columns') {
-        note('columns')('Tiles follow each other in order.');
-      }
       if (loose.length) {
         note('loose')(loose.length === 1
           ? 'Tile ' + loose[0] + ' has no place here and goes into the first free cell.'
@@ -1106,17 +1125,8 @@
         }, p.label);
       }));
 
-      const modes = point && h('div', {
-        className: 'canvas-tiles-editor__modes', role: 'group', 'aria-label': 'Layout at this size',
-      }, [['inherit', 'Same as default'], ['columns', 'Columns'], ['custom', 'Custom']].map((mode) => h('button', {
-        key: mode[0],
-        type: 'button',
-        className: 'canvas-tiles-editor__mode',
-        'aria-pressed': override.kind === mode[0] ? 'true' : 'false',
-        onClick: () => setMode(mode[0]),
-      }, mode[1])));
-
-      const stepper = override && override.kind === 'columns' && h('div', { className: 'canvas-tiles-editor__stepper' },
+      // What a breakpoint does, as a sentence with three ways to finish it.
+      const stepper = override && override.kind === 'columns' && h('span', { className: 'canvas-tiles-editor__stepper' },
         h('button', {
           type: 'button', className: 'canvas-tiles-editor__button', 'aria-label': 'Fewer columns',
           disabled: override.columns <= 1,
@@ -1128,6 +1138,28 @@
           disabled: override.columns >= Model.MAX_COLUMNS,
           onClick: () => setOverride({ kind: 'columns', columns: override.columns + 1 }, null),
         }, '+')
+      );
+      const choice = (kind, label, extra) => h('div', {
+        key: kind,
+        className: 'canvas-tiles-editor__choice' + (override.kind === kind ? ' is-chosen' : ''),
+      },
+        h('button', {
+          type: 'button',
+          role: 'radio',
+          'aria-checked': override.kind === kind ? 'true' : 'false',
+          className: 'canvas-tiles-editor__radio',
+          onClick: () => setMode(kind),
+        }, label),
+        extra
+      );
+      const sentence = point ? describe(point) : '';
+      const choices = point && h('div', { className: 'canvas-tiles-editor__when' },
+        h('p', { className: 'canvas-tiles-editor__sentence' }, sentence),
+        h('div', { className: 'canvas-tiles-editor__choices', role: 'radiogroup', 'aria-label': sentence },
+          choice('inherit', 'the default layout'),
+          choice('columns', stepper ? 'tiles in order, in' : 'tiles in order, in columns', stepper),
+          choice('custom', 'a layout of its own')
+        )
       );
 
       const diagram = h('div', {
@@ -1184,9 +1216,7 @@
 
       return h('div', { className: 'canvas-tiles-editor__grid-editor', onKeyDown },
         tabBar,
-        point && h('p', { className: 'canvas-tiles-editor__query' }, point.mediaQuery),
-        modes,
-        stepper,
+        choices,
         editable && h('div', { className: 'canvas-tiles-editor__presets', role: 'group', 'aria-label': 'Layout presets' },
           Model.PRESETS.map((p) => h(Preset, {
             key: p.label,
