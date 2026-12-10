@@ -9,3 +9,6 @@ props:
 slots:
   content:
     title: Content
+thirdPartySettings:
+  canvas_tiles:
+    tile: true

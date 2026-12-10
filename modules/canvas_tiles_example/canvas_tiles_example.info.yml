@@ -1,0 +1,7 @@
+name: 'Canvas Tiles example'
+type: module
+description: 'A "Panel" tile with a background and padding. Copy components/panel into a theme to start a tile of your own.'
+package: Drupal Canvas
+core_version_requirement: ^11.3
+dependencies:
+  - canvas_tiles:canvas_tiles

@@ -1,0 +1,48 @@
+$schema: https://git.drupalcode.org/project/drupal/-/raw/HEAD/core/assets/schemas/v1/metadata.schema.json
+name: Panel
+status: experimental
+group: Layout
+description: 'A tile with a background and padding, for use in a Tiles grid.'
+props:
+  type: object
+  required:
+    - background
+    - padding
+  properties:
+    background:
+      type: string
+      title: Background
+      enum:
+        - none
+        - light
+        - dark
+        - accent
+      meta:enum:
+        none: None
+        light: Light
+        dark: Dark
+        accent: Accent
+      examples:
+        - light
+    padding:
+      type: string
+      title: Padding
+      enum:
+        - none
+        - small
+        - medium
+        - large
+      meta:enum:
+        none: None
+        small: Small
+        medium: Medium
+        large: Large
+      examples:
+        - medium
+slots:
+  content:
+    title: Content
+thirdPartySettings:
+  canvas_tiles:
+    tile: true
+    slot: content

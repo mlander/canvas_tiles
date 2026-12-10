@@ -4,13 +4,19 @@ declare(strict_types=1);
 
 namespace Drupal\canvas_tiles\Hook;
 
+use Drupal\canvas\Plugin\Canvas\ComponentSource\SingleDirectoryComponent;
 use Drupal\canvas\PropShape\CandidateStorablePropShape;
 use Drupal\Core\Hook\Attribute\Hook;
+use Drupal\Core\Theme\ComponentPluginManager;
 
 /**
  * Wires the Tiles layout prop to its grid editor in the Canvas UI.
  */
 final class CanvasTilesHooks {
+
+  public function __construct(
+    private readonly ComponentPluginManager $componentPluginManager,
+  ) {}
 
   /**
    * Implements hook_canvas_storable_prop_shape_alter().
@@ -49,6 +55,50 @@ final class CanvasTilesHooks {
     if ($extension === 'canvas' && isset($libraries['canvas-ui'])) {
       $libraries['canvas-ui']['dependencies'][] = 'canvas_tiles/editor';
     }
+  }
+
+  /**
+   * Implements hook_js_settings_alter().
+   *
+   * Tells the grid editor which components can be used as a tile. A theme or
+   * module marks a component as a tile in its *.component.yml:
+   *
+   * @code
+   * thirdPartySettings:
+   *   canvas_tiles:
+   *     tile: true
+   *     # Optional. The slot that holds the tile content; the first slot when
+   *     # left out.
+   *     slot: content
+   *     # Optional. New grids start with this component as their tiles.
+   *     default: true
+   * @endcode
+   *
+   * The list is not filtered by theme here: the editor only offers the
+   * components Canvas itself makes available.
+   */
+  #[Hook('js_settings_alter')]
+  public function jsSettingsAlter(array &$settings): void {
+    // Only the Canvas editor page carries Canvas settings.
+    if (!isset($settings['canvas'])) {
+      return;
+    }
+    $tiles = [];
+    foreach ($this->componentPluginManager->getDefinitions() as $plugin_id => $definition) {
+      $config = $definition['thirdPartySettings']['canvas_tiles'] ?? [];
+      $slots = \array_keys($definition['slots'] ?? []);
+      if (empty($config['tile']) || !$slots) {
+        continue;
+      }
+      $slot = $config['slot'] ?? NULL;
+      $tiles[SingleDirectoryComponent::convertMachineNameToId($plugin_id)] = [
+        'label' => (string) ($definition['name'] ?? $plugin_id),
+        'slot' => \in_array($slot, $slots, TRUE) ? $slot : $slots[0],
+        'default' => !empty($config['default']),
+      ];
+    }
+    \ksort($tiles);
+    $settings['canvasTiles']['tiles'] = $tiles;
   }
 
 }

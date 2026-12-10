@@ -7,3 +7,4 @@ editor:
       css/tiles-editor.css: {}
   dependencies:
     - core/drupal
+    - core/drupalSettings

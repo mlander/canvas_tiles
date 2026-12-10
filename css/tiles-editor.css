@@ -196,6 +196,7 @@
 /* Action bar */
 .canvas-tiles-editor__actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2, 8px);
 }
@@ -219,6 +220,25 @@
 .canvas-tiles-editor__button:disabled {
   opacity: 0.5;
   cursor: not-allowed;
+}
+
+.canvas-tiles-editor__type {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2, 8px);
+  font-size: var(--font-size-1, 12px);
+  color: var(--gray-11, #666);
+}
+
+.canvas-tiles-editor__type select {
+  flex: 1;
+  min-width: 0;
+  padding: var(--space-1, 4px) var(--space-2, 8px);
+  font: inherit;
+  color: var(--gray-12, #202020);
+  background: var(--color-surface, #fff);
+  border: 1px solid var(--gray-a7, rgba(0, 0, 0, 0.2));
+  border-radius: var(--radius-2, 4px);
 }
 
 .canvas-tiles-editor__count {

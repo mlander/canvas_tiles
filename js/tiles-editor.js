@@ -11,13 +11,17 @@
  * grid and its list of child tiles. Both are written in one update of the
  * Canvas store, which Canvas publishes on drupalSettings.canvas for
  * extensions. One update means one preview refresh and one undo step.
+ *
+ * A tile is any component declared as one (see CanvasTilesHooks). The module
+ * ships a plain Tile; a theme can add tiles with settings of their own, such
+ * as a background or padding.
  */
 (function () {
   'use strict';
 
   const ATTR = 'data-canvas-tiles-areas';
   const WRAPPED_FLAG = '__canvasTilesWrapped';
-  const TILE_ID = 'sdc.canvas_tiles.tile';
+  const BUILT_IN = 'sdc.canvas_tiles.tile';
   const POLL_MS = 50;
   const GIVE_UP_MS = 60000;
   const RESELECT_MS = 50;
@@ -94,22 +98,90 @@
       return null;
     }
 
-    function isTile(node) {
-      return String(node.type).split('@')[0] === TILE_ID;
+    /**
+     * Components declared as a tile, keyed by Canvas component ID.
+     *
+     * @return {Object<string, {label: string, slot: string, default: boolean}>}
+     */
+    function tileTypes() {
+      const settings = window.drupalSettings && window.drupalSettings.canvasTiles;
+      const declared = (settings && settings.tiles) || {};
+      if (Object.keys(declared).length) {
+        return declared;
+      }
+      const fallback = {};
+      fallback[BUILT_IN] = { label: 'Tile', slot: 'content', default: false };
+      return fallback;
     }
 
+    function typeOf(node) {
+      return String(node.type).split('@')[0];
+    }
+
+    function isTile(node) {
+      return !!tileTypes()[typeOf(node)] && !!node.slots && node.slots.length > 0;
+    }
+
+    /** The slot of a tile that takes its content. */
     function tileSlot(node) {
-      return node.slots[0];
+      const name = tileTypes()[typeOf(node)].slot;
+      return node.slots.find((slot) => slot.name === name) || node.slots[0];
+    }
+
+    /** Everything a tile holds, the content slot first. */
+    function contentOf(node) {
+      const main = tileSlot(node);
+      return node.slots.reduce(
+        (list, slot) => (slot === main ? list : list.concat(slot.components)),
+        main.components.slice()
+      );
     }
 
     function isEmptyTile(node) {
-      return isTile(node) && tileSlot(node).components.length === 0;
+      return isTile(node) && node.slots.every((slot) => slot.components.length === 0);
     }
 
-    function tileComponent(state) {
+    /** The components Canvas offers, keyed by component ID. */
+    function components(state) {
       const query = state.componentAndLayoutApi
         && state.componentAndLayoutApi.queries['getComponents(undefined)'];
-      return (query && query.data && query.data[TILE_ID]) || null;
+      return (query && query.data) || {};
+    }
+
+    /** Tile types the editor can create: declared, and offered by Canvas. */
+    function offeredTypes(state) {
+      const all = components(state);
+      return Object.keys(tileTypes()).filter((id) => all[id]);
+    }
+
+    function hasSettings(component) {
+      return !!component && Object.keys(component.propSources || {}).length > 0;
+    }
+
+    /** The tile type of a new grid. */
+    function defaultType(state) {
+      const types = tileTypes();
+      const ids = offeredTypes(state);
+      return ids.find((id) => id !== BUILT_IN && types[id].default)
+        || (ids.indexOf(BUILT_IN) !== -1 ? BUILT_IN : ids[0])
+        || null;
+    }
+
+    /** The type new tiles of a grid get: its most used one, or the default. */
+    function preferredType(kids, state) {
+      const offered = offeredTypes(state);
+      const counts = {};
+      let best = null;
+      kids.forEach(function (kid) {
+        const id = typeOf(kid);
+        if (isTile(kid) && offered.indexOf(id) !== -1) {
+          counts[id] = (counts[id] || 0) + 1;
+          if (!best || counts[id] > counts[best]) {
+            best = id;
+          }
+        }
+      });
+      return best || defaultType(state);
     }
 
     /** What the editor needs to know about one grid, as a comparable string. */
@@ -120,14 +192,51 @@
       if (!node || !node.slots || !node.slots.length || !data) {
         return '';
       }
-      const kids = node.slots[0].components.map((kid) => (isEmptyTile(kid) ? '0' : '1'));
-      return JSON.stringify([data.resolved.areas || '', kids.join('')]);
+      const kids = node.slots[0].components;
+      return JSON.stringify([
+        data.resolved.areas || '',
+        kids.map((kid) => (isEmptyTile(kid) ? '0' : '1')).join(''),
+        kids.map((kid) => (isTile(kid) ? typeOf(kid) : '')),
+      ]);
     }
 
-    function newTile(component, models) {
+    /** Default settings of a new component, built the way Canvas builds them. */
+    function initialModel(component) {
+      const sources = component.propSources;
+      if (!sources) {
+        return { resolved: {} };
+      }
+      const data = { resolved: {}, source: {} };
+      Object.keys(sources).forEach(function (name) {
+        const prop = sources[name];
+        const defaults = prop.default_values || {};
+        data.resolved[name] = defaults.resolved || [];
+        data.source[name] = {
+          expression: prop.expression,
+          sourceType: prop.sourceType,
+          value: defaults.source || [],
+          sourceTypeSettings: prop.sourceTypeSettings || undefined,
+        };
+      });
+      return data;
+    }
+
+    /**
+     * Creates an empty tile.
+     *
+     * @param {string} id
+     *   Component ID of the tile type.
+     * @param {{all: Object, models: Object}} ctx
+     *   The offered components and the component settings being edited.
+     * @param {Object} [like]
+     *   A tile of the same type whose settings the new tile copies.
+     */
+    function newTile(id, ctx, like) {
+      const component = ctx.all[id];
       const uuid = window.crypto.randomUUID();
       const names = Object.keys((component.metadata && component.metadata.slots) || {});
-      models[uuid] = component.propSources ? { resolved: {}, source: {} } : { resolved: {} };
+      const copy = like && typeOf(like) === id && ctx.models[like.uuid];
+      ctx.models[uuid] = copy ? JSON.parse(JSON.stringify(copy)) : initialModel(component);
       return {
         uuid,
         nodeType: 'component',
@@ -147,10 +256,13 @@
      * Rebuilds the child list of a grid from a plan of the layout model.
      *
      * New tiles first take children that had no place in the old layout, then
-     * empty Tile components are created. Content of an absorbed tile moves
-     * into the tile that absorbs it, so merging never discards content.
+     * empty tiles are created: of the type and with the settings of ctx.like
+     * when given, else of the type ctx.type. Content of an absorbed tile
+     * moves into the tile that absorbs it, so merging never discards content.
      */
-    function applyPlan(kids, plan, component, models) {
+    function applyPlan(kids, plan, ctx) {
+      const models = ctx.models;
+      const create = () => (ctx.like ? newTile(typeOf(ctx.like), ctx, ctx.like) : newTile(ctx.type, ctx));
       const used = new Set();
       plan.tiles.forEach((t) => {
         if (t.from) {
@@ -162,7 +274,7 @@
       const spare = kids.filter((kid, i) => !used.has(i + 1));
 
       const absorb = function (target, source) {
-        const content = isTile(source) ? tileSlot(source).components : [source];
+        const content = isTile(source) ? contentOf(source) : [source];
         if (isTile(source)) {
           delete models[source.uuid];
         }
@@ -171,7 +283,7 @@
         }
         let holder = target;
         if (!isTile(holder)) {
-          holder = newTile(component, models);
+          holder = newTile(ctx.type, ctx);
           tileSlot(holder).components.push(target);
         }
         content.forEach((item) => tileSlot(holder).components.push(item));
@@ -179,7 +291,7 @@
       };
 
       const next = plan.tiles.map(function (t) {
-        let node = (t.from && kids[t.from - 1]) || spare.shift() || newTile(component, models);
+        let node = (t.from && kids[t.from - 1]) || spare.shift() || create();
         t.absorb.forEach(function (n) {
           if (kids[n - 1]) {
             node = absorb(node, kids[n - 1]);
@@ -195,6 +307,26 @@
       return next.concat(spare);
     }
 
+    /**
+     * Turns the tiles with the given numbers into tiles of another type.
+     *
+     * The content stays; the settings start from the defaults of the new type.
+     */
+    function retype(kids, numbers, id, ctx) {
+      return kids.map(function (kid, i) {
+        if (numbers.indexOf(i + 1) === -1 || typeOf(kid) === id) {
+          return kid;
+        }
+        const tile = newTile(id, ctx);
+        const content = isTile(kid) ? contentOf(kid) : [kid];
+        if (isTile(kid)) {
+          delete ctx.models[kid.uuid];
+        }
+        content.forEach((item) => tileSlot(tile).components.push(item));
+        return tile;
+      });
+    }
+
     /** A change that keeps the layout and only repairs the child list. */
     function keepLayout(model) {
       const numbers = Model.tiles(model).map((t) => t.n);
@@ -208,25 +340,45 @@
     /**
      * Writes a change to the Canvas store.
      *
+     * @param {string} uuid
+     *   The grid.
+     * @param {{model: Object, plan: Object}} change
+     *   The new layout and how its tiles follow from the old ones.
+     * @param {{like: ?number, retype: ?{numbers: number[], id: string}}} [opts]
+     *   like: number of the tile that new tiles copy. retype: tiles to turn
+     *   into another type.
+     *
      * @return {boolean}
      *   FALSE when Canvas did not offer what is needed.
      */
-    function write(uuid, change) {
+    function write(uuid, change, opts) {
       const api = canvasApi();
       if (!api) {
         return false;
       }
       const state = api.store.getState();
-      const component = tileComponent(state);
+      const all = components(state);
       const layer = present(state);
       const layout = JSON.parse(JSON.stringify(layer.layout));
       const models = JSON.parse(JSON.stringify(layer.model));
       const node = findNode(layout, uuid);
-      if (!component || !node || !node.slots || !node.slots.length || !models[uuid]) {
+      if (!node || !node.slots || !node.slots.length || !models[uuid]) {
         return false;
       }
       const slot = node.slots[0];
-      slot.components = applyPlan(slot.components, change.plan, component, models);
+      const ctx = { all, models, type: preferredType(slot.components, state), like: null };
+      if (!ctx.type) {
+        return false;
+      }
+      const like = opts && opts.like ? slot.components[opts.like - 1] : null;
+      if (like && isTile(like) && all[typeOf(like)]) {
+        ctx.like = like;
+      }
+      let kids = applyPlan(slot.components, change.plan, ctx);
+      if (opts && opts.retype && all[opts.retype.id]) {
+        kids = retype(kids, opts.retype.numbers, opts.retype.id, ctx);
+      }
+      slot.components = kids;
       const areas = Model.serialize(change.model);
       models[uuid].resolved = Object.assign({}, models[uuid].resolved, { areas });
       // Canvas keeps a copy of a plain value on the prop source, and builds
@@ -269,7 +421,7 @@
       const parts = JSON.parse(snap);
       return h('div', { className: 'canvas-tiles-editor' },
         h('div', { className: 'canvas-tiles-editor__native' }, h(Original, inputProps)),
-        h(GridEditor, { uuid, value: parts[0], kids: parts[1] })
+        h(GridEditor, { api, uuid, value: parts[0], kids: parts[1], types: parts[2] })
       );
     }
 
@@ -311,7 +463,7 @@
       };
     }
 
-    function GridEditor({ uuid, value, kids }) {
+    function GridEditor({ api, uuid, value, kids, types }) {
       const model = Model.parse(value) || Model.parse(Model.DEFAULT);
       const tiles = Model.tiles(model);
       const rowCount = model.rows.length;
@@ -356,13 +508,13 @@
         };
       }, []);
 
-      const commit = (change, nextSel) => {
+      const commit = (change, nextSel, opts) => {
         if (!change) {
           return;
         }
         restore = nextSel ? { uuid, rect: nextSel } : null;
         setSel(nextSel || null);
-        write(uuid, change);
+        write(uuid, change, opts);
       };
 
       const tileAt = (name) => tiles.find((t) => areaName(t.n) === name);
@@ -437,6 +589,35 @@
       const merged = rect ? Model.merge(model, rect) : null;
       const canMerge = !!merged && selected.length >= 2;
       const canSplit = !!single && Model.canSplit(model, single.n);
+
+      // The tile type applies to the selected tiles, or to all without a
+      // selection.
+      const storeState = api.store.getState();
+      const all = components(storeState);
+      const declared = tileTypes();
+      const offered = offeredTypes(storeState);
+      const scope = (selected.length ? selected : tiles).map((t) => t.n).filter((n) => n <= kids.length);
+      const scopeTypes = scope.map((n) => types[n - 1]).filter((id, i, list) => list.indexOf(id) === i);
+      const currentType = scopeTypes.length === 1 && offered.indexOf(scopeTypes[0]) !== -1 ? scopeTypes[0] : '';
+      let typeLabel = 'Type of all tiles';
+      if (selected.length === 1) {
+        typeLabel = 'Type of tile ' + selected[0].n;
+      }
+      else if (selected.length > 1) {
+        typeLabel = 'Type of ' + selected.length + ' selected tiles';
+      }
+      const typeId = 'canvas-tiles-type-' + uuid;
+
+      // Tiles with settings of their own open in the Canvas settings panel.
+      const anySettings = offered.some((id) => hasSettings(all[id]));
+      const canOpen = !!single && single.n <= kids.length && hasSettings(all[types[single.n - 1]]);
+      const openTile = () => {
+        const grid = findNode(present(api.store.getState()).layout, uuid);
+        const kid = grid && grid.slots[0].components[single.n - 1];
+        if (kid) {
+          api.componentSelectionUtils.setSelectedComponent(kid.uuid);
+        }
+      };
 
       const removeBtn = (kind, i, onClick) => h('button', {
         key: kind + i,
@@ -536,11 +717,28 @@
           }, 'Merge'),
           h('button', {
             type: 'button', className: 'canvas-tiles-editor__button',
-            disabled: !canSplit, onClick: () => commit(Model.split(model, single.n), null),
+            disabled: !canSplit, onClick: () => commit(Model.split(model, single.n), null, { like: single.n }),
             title: canSplit ? 'Split into single tiles' : 'Select one merged tile to split',
           }, 'Split'),
+          anySettings && h('button', {
+            type: 'button', className: 'canvas-tiles-editor__button',
+            disabled: !canOpen, onClick: openTile,
+            title: canOpen ? 'Open the settings of this tile' : 'Select one tile that has settings',
+          }, 'Tile settings'),
           h('span', { className: 'canvas-tiles-editor__count' },
             tiles.length === 1 ? '1 tile' : tiles.length + ' tiles')
+        ),
+        offered.length > 1 && scope.length > 0 && h('div', { className: 'canvas-tiles-editor__type' },
+          h('label', { htmlFor: typeId }, typeLabel),
+          h('select', {
+            id: typeId,
+            value: currentType,
+            onChange: (e) => commit(keepLayout(model), rect, { retype: { numbers: scope, id: e.target.value } }),
+          },
+            currentType === '' && h('option', { value: '', disabled: true },
+              scopeTypes.length > 1 ? 'Mixed' : 'None'),
+            offered.map((id) => h('option', { key: id, value: id }, declared[id].label))
+          )
         ),
         notes
       );
