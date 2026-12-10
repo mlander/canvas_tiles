@@ -1,0 +1,16 @@
+{% set main_grid = canvas_tiles(main_layout) %}
+{% set aside_grid = canvas_tiles(aside_layout) %}
+<div{{ attributes.addClass('tiles-split') }}>
+  <div class="tiles-split__main {{ main_grid.container }}">
+    <div class="canvas-tiles tiles-split__grid {{ main_grid.class }}">
+      {% block main %}{% endblock %}
+      {{ main_grid.style }}
+    </div>
+  </div>
+  <div class="tiles-split__aside {{ aside_grid.container }}">
+    <div class="canvas-tiles tiles-split__grid {{ aside_grid.class }}">
+      {% block aside %}{% endblock %}
+      {{ aside_grid.style }}
+    </div>
+  </div>
+</div>

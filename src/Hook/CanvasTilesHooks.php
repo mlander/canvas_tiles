@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Drupal\canvas_tiles\Hook;
 
 use Drupal\canvas\Plugin\Canvas\ComponentSource\SingleDirectoryComponent;
+use Drupal\canvas\PropExpressions\StructuredData\FieldTypePropExpression;
 use Drupal\canvas\PropShape\CandidateStorablePropShape;
 use Drupal\canvas_tiles\Breakpoints;
 use Drupal\Core\Hook\Attribute\Hook;
@@ -15,6 +16,11 @@ use Drupal\Core\Theme\ComponentPluginManager;
  */
 final class CanvasTilesHooks {
 
+  /**
+   * The prop type of a Tiles layout, defined in schema.json of this module.
+   */
+  public const LAYOUT_TYPE = 'json-schema-definitions://canvas_tiles.module/layout';
+
   public function __construct(
     private readonly ComponentPluginManager $componentPluginManager,
     private readonly Breakpoints $breakpoints,
@@ -23,12 +29,14 @@ final class CanvasTilesHooks {
   /**
    * Implements hook_canvas_storable_prop_shape_alter().
    *
-   * A string prop annotated with "x-canvas-tiles: areas" keeps its plain
-   * string storage and swaps the text field for the grid editor widget.
+   * A prop of the Tiles layout type is stored as plain text of any length and
+   * edited with the grid editor widget. Canvas has no storage of its own for
+   * a string with a pattern, so without this the prop could not be used.
    */
   #[Hook('canvas_storable_prop_shape_alter')]
   public function storablePropShapeAlter(CandidateStorablePropShape $storable_prop_shape): void {
-    if (($storable_prop_shape->shape->schema['x-canvas-tiles'] ?? NULL) === 'areas') {
+    if (($storable_prop_shape->shape->schema['$ref'] ?? NULL) === self::LAYOUT_TYPE) {
+      $storable_prop_shape->fieldTypeProp = new FieldTypePropExpression('string_long', 'value');
       $storable_prop_shape->fieldWidget = 'canvas_tiles_areas';
     }
   }
@@ -65,14 +73,37 @@ final class CanvasTilesHooks {
    * Tells the grid editor which components are grids, which can be used as a
    * tile, and at which breakpoints a layout can change.
    *
-   * A grid is any component with a string prop annotated
-   * "x-canvas-tiles: areas"; its first slot holds the tiles. Column widths
-   * snap to a number of units, 12 unless the component says otherwise:
+   * A grid is any component with a prop of the Tiles layout type:
+   *
+   * @code
+   * props:
+   *   properties:
+   *     layout:
+   *       type: string
+   *       $ref: json-schema-definitions://canvas_tiles.module/layout
+   *       examples: ['t1 t2 t3']
+   * @endcode
+   *
+   * A component may have several such props, one per slot. Everything else
+   * about a grid is optional and set per layout prop:
    *
    * @code
    * thirdPartySettings:
    *   canvas_tiles:
-   *     units: 16
+   *     grids:
+   *       layout:
+   *         # The slot that holds the tiles. Without it the layout props take
+   *         # the slots in order.
+   *         slot: tiles
+   *         # The component new tiles are made of.
+   *         tile: 'mytheme:panel'
+   *         # The tile components editors can pick from; all when left out.
+   *         tiles: ['mytheme:panel', 'canvas_tiles:tile']
+   *         # Column widths snap to this many units; 12 when left out.
+   *         units: 12
+   *         # How many columns and rows the default layout may have.
+   *         columns: { min: 2, max: 4 }
+   *         rows: { max: 3 }
    * @endcode
    *
    * A theme or module marks a component as a tile in its *.component.yml:
@@ -84,11 +115,12 @@ final class CanvasTilesHooks {
    *     # Optional. The slot that holds the tile content; the first slot when
    *     # left out.
    *     slot: content
-   *     # Optional. New grids start with this component as their tiles.
+   *     # Optional. New grids start with this component as their tiles, unless
+   *     # the grid names a tile itself.
    *     default: true
    * @endcode
    *
-   * The list is not filtered by theme here: the editor only offers the
+   * The lists are not filtered by theme here: the editor only offers the
    * components Canvas itself makes available.
    */
   #[Hook('js_settings_alter')]
@@ -101,31 +133,77 @@ final class CanvasTilesHooks {
     $grids = [];
     foreach ($this->componentPluginManager->getDefinitions() as $plugin_id => $definition) {
       $config = $definition['thirdPartySettings']['canvas_tiles'] ?? [];
-      foreach ($definition['props']['properties'] ?? [] as $prop_name => $prop) {
-        if (\is_array($prop) && ($prop['x-canvas-tiles'] ?? NULL) === 'areas' && !empty($definition['slots'])) {
-          $units = $config['units'] ?? NULL;
-          $grids[SingleDirectoryComponent::convertMachineNameToId($plugin_id)] = [
-            'prop' => (string) $prop_name,
-            'units' => \is_int($units) && $units >= 2 && $units <= 24 ? $units : 12,
-          ];
-          break;
-        }
-      }
       $slots = \array_keys($definition['slots'] ?? []);
-      if (empty($config['tile']) || !$slots) {
+      if (!$slots) {
         continue;
       }
-      $slot = $config['slot'] ?? NULL;
-      $tiles[SingleDirectoryComponent::convertMachineNameToId($plugin_id)] = [
-        'label' => (string) ($definition['name'] ?? $plugin_id),
-        'slot' => \in_array($slot, $slots, TRUE) ? $slot : $slots[0],
-        'default' => !empty($config['default']),
-      ];
+      $component_id = SingleDirectoryComponent::convertMachineNameToId($plugin_id);
+      $taken = 0;
+      foreach ($definition['props']['properties'] ?? [] as $prop_name => $prop) {
+        // By now the reference to the type is resolved: the definition of the
+        // type is merged into the prop and its address is kept as the ID.
+        $type = \is_array($prop) ? ($prop['$ref'] ?? $prop['$id'] ?? $prop['id'] ?? NULL) : NULL;
+        if ($type === self::LAYOUT_TYPE) {
+          $grid = $config['grids'][$prop_name] ?? [];
+          $grids[$component_id][] = $this->gridSettings((string) $prop_name, \is_array($grid) ? $grid : [], $slots, $taken);
+          $taken++;
+        }
+      }
+      if (!empty($config['tile'])) {
+        $slot = $config['slot'] ?? NULL;
+        $tiles[$component_id] = [
+          'label' => (string) ($definition['name'] ?? $plugin_id),
+          'slot' => \in_array($slot, $slots, TRUE) ? $slot : $slots[0],
+          'default' => !empty($config['default']),
+        ];
+      }
     }
     \ksort($tiles);
     $settings['canvasTiles']['tiles'] = $tiles;
     $settings['canvasTiles']['grids'] = $grids;
     $settings['canvasTiles']['breakpoints'] = $this->breakpoints->all();
+  }
+
+  /**
+   * Reads the settings of one grid of a component.
+   *
+   * @param string $prop
+   *   The name of the layout prop.
+   * @param array $config
+   *   What the component says about this grid.
+   * @param list<string> $slots
+   *   The slot names of the component.
+   * @param int $position
+   *   How many layout props of the component come before this one.
+   *
+   * @return array{prop: string, slot: string, units: int, tile: string|null, tiles: list<string>, columns: array{min: int, max: int}, rows: array{min: int, max: int|null}}
+   *   The settings, complete and within bounds.
+   */
+  private function gridSettings(string $prop, array $config, array $slots, int $position): array {
+    $slot = $config['slot'] ?? NULL;
+    $units = $config['units'] ?? NULL;
+    $tile = $config['tile'] ?? NULL;
+    $number = static fn (mixed $value, int $low, int $high): ?int => \is_int($value) && $value >= $low && $value <= $high ? $value : NULL;
+    $min_columns = $number($config['columns']['min'] ?? NULL, 1, 12) ?? 1;
+    $min_rows = $number($config['rows']['min'] ?? NULL, 1, 1000) ?? 1;
+    return [
+      'prop' => $prop,
+      'slot' => \in_array($slot, $slots, TRUE) ? $slot : ($slots[$position] ?? $slots[0]),
+      'units' => $number($units, 2, 24) ?? 12,
+      'tile' => \is_string($tile) && $tile !== '' ? SingleDirectoryComponent::convertMachineNameToId($tile) : NULL,
+      'tiles' => \array_values(\array_map(
+        SingleDirectoryComponent::convertMachineNameToId(...),
+        \array_filter((array) ($config['tiles'] ?? []), '\is_string'),
+      )),
+      'columns' => [
+        'min' => $min_columns,
+        'max' => $number($config['columns']['max'] ?? NULL, $min_columns, 12) ?? 12,
+      ],
+      'rows' => [
+        'min' => $min_rows,
+        'max' => $number($config['rows']['max'] ?? NULL, $min_rows, 1000),
+      ],
+    ];
   }
 
 }

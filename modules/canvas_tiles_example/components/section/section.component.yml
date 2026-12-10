@@ -18,7 +18,7 @@ props:
       type: string
       title: Layout
       description: 'Drag across tiles to select them, then merge them into one.'
-      x-canvas-tiles: areas
+      $ref: json-schema-definitions://canvas_tiles.module/layout
       examples:
         - 't1 t2 t3'
     spacing:
@@ -36,10 +36,18 @@ slots:
   tiles:
     title: Tiles
     description: 'Each component placed here is one tile of the grid, in order.'
-# The grid styles of the Tiles component, and column widths in sixths.
+# The grid styles of the Tiles component.
 libraryOverrides:
   dependencies:
     - core/components.canvas_tiles--tiles
+# This grid is made of Panel tiles, has one to four columns and at most two
+# rows, and its column widths snap to sixths.
 thirdPartySettings:
   canvas_tiles:
-    units: 6
+    grids:
+      layout:
+        slot: tiles
+        tile: 'canvas_tiles_example:panel'
+        units: 6
+        columns: { max: 4 }
+        rows: { max: 2 }

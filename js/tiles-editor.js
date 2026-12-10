@@ -27,6 +27,7 @@
   const ATTR = 'data-canvas-tiles-areas';
   const WRAPPED_FLAG = '__canvasTilesWrapped';
   const BUILT_IN = 'sdc.canvas_tiles.tile';
+  const BUILT_IN_GRID = 'sdc.canvas_tiles.tiles';
   const POLL_MS = 50;
   const GIVE_UP_MS = 60000;
   const RESELECT_MS = 50;
@@ -138,10 +139,48 @@
       return String(node.type).split('@')[0];
     }
 
-    /** The layout prop of a grid and the units its column widths snap to. */
-    function gridInfo(node) {
-      const grids = settings().grids || {};
-      return grids[typeOf(node)] || { prop: 'areas', units: 12 };
+    /**
+     * The grids of a component: one per layout prop.
+     *
+     * @return {Array<{prop: string, slot: string, units: number, tile: ?string,
+     *   tiles: string[], columns: {min: number, max: number},
+     *   rows: {min: number, max: ?number}}>}
+     *   Per grid: its layout prop, the slot holding its tiles, the units its
+     *   column widths snap to, the tile type new tiles get, the tile types
+     *   allowed (all when empty) and how many columns and rows its default
+     *   layout may have.
+     */
+    function gridsOf(node) {
+      const declared = (settings().grids || {})[typeOf(node)];
+      if (declared) {
+        return declared;
+      }
+      // Without settings from the server only the grid of this module is known.
+      return typeOf(node) !== BUILT_IN_GRID ? [] : [{
+        prop: 'areas',
+        slot: '',
+        units: 12,
+        tile: null,
+        tiles: [],
+        columns: { min: 1, max: Model.MAX_COLUMNS },
+        rows: { min: 1, max: null },
+      }];
+    }
+
+    /** The grid of a component that a layout prop controls, or null. */
+    function gridInfo(node, prop) {
+      const grids = node && node.slots && node.slots.length ? gridsOf(node) : [];
+      return grids.find((grid) => grid.prop === prop) || null;
+    }
+
+    /** The slot holding the tiles of a grid. */
+    function gridSlot(node, info) {
+      return node.slots.find((slot) => slot.name === info.slot) || node.slots[0];
+    }
+
+    /** A name for one grid: a component may have several. */
+    function gridKey(uuid, prop) {
+      return uuid + '|' + prop;
     }
 
     function isTile(node) {
@@ -174,28 +213,37 @@
       return (query && query.data) || {};
     }
 
-    /** Tile types the editor can create: declared, and offered by Canvas. */
-    function offeredTypes(state) {
+    /**
+     * Tile types the editor can create in a grid.
+     *
+     * These are declared as a tile, offered by Canvas and, when the grid
+     * names the tiles it allows, among those.
+     */
+    function offeredTypes(state, info) {
       const all = components(state);
-      return Object.keys(tileTypes()).filter((id) => all[id]);
+      const allowed = info.tiles.length ? info.tiles.concat(info.tile || []) : null;
+      return Object.keys(tileTypes()).filter((id) => all[id] && (!allowed || allowed.indexOf(id) !== -1));
     }
 
     function hasSettings(component) {
       return !!component && Object.keys(component.propSources || {}).length > 0;
     }
 
-    /** The tile type of a new grid. */
-    function defaultType(state) {
+    /** The tile type of a new grid: its own, else the one of the site. */
+    function defaultType(state, info) {
       const types = tileTypes();
-      const ids = offeredTypes(state);
+      const ids = offeredTypes(state, info);
+      if (info.tile && ids.indexOf(info.tile) !== -1) {
+        return info.tile;
+      }
       return ids.find((id) => id !== BUILT_IN && types[id].default)
         || (ids.indexOf(BUILT_IN) !== -1 ? BUILT_IN : ids[0])
         || null;
     }
 
     /** The type new tiles of a grid get: its most used one, or the default. */
-    function preferredType(kids, state) {
-      const offered = offeredTypes(state);
+    function preferredType(kids, state, info) {
+      const offered = offeredTypes(state, info);
       const counts = {};
       let best = null;
       kids.forEach(function (kid) {
@@ -207,24 +255,23 @@
           }
         }
       });
-      return best || defaultType(state);
+      return best || defaultType(state, info);
     }
 
     /** What the editor needs to know about one grid, as a comparable string. */
-    function snapshot(state, uuid) {
+    function snapshot(state, uuid, prop) {
       const layer = present(state);
       const node = uuid && findNode(layer.layout, uuid);
       const data = uuid && layer.model[uuid];
-      if (!node || !node.slots || !node.slots.length || !data) {
+      const info = gridInfo(node, prop);
+      if (!info || !data) {
         return '';
       }
-      const kids = node.slots[0].components;
-      const info = gridInfo(node);
+      const kids = gridSlot(node, info).components;
       return JSON.stringify([
         data.resolved[info.prop] || '',
         kids.map((kid) => (isEmptyTile(kid) ? '0' : '1')).join(''),
         kids.map((kid) => (isTile(kid) ? typeOf(kid) : '')),
-        info.units,
       ]);
     }
 
@@ -368,7 +415,9 @@
      * Writes a change to the Canvas store.
      *
      * @param {string} uuid
-     *   The grid.
+     *   The component.
+     * @param {string} prop
+     *   The layout prop of the grid.
      * @param {{layout: string, plan: Object}} change
      *   The new layout string and how its tiles follow from the old ones.
      * @param {{like: ?number, retype: ?{numbers: number[], id: string}, quiet: ?boolean}} [opts]
@@ -379,7 +428,7 @@
      * @return {boolean}
      *   FALSE when Canvas did not offer what is needed.
      */
-    function write(uuid, change, opts) {
+    function write(uuid, prop, change, opts) {
       const api = canvasApi();
       if (!api) {
         return false;
@@ -390,11 +439,12 @@
       const layout = JSON.parse(JSON.stringify(layer.layout));
       const models = JSON.parse(JSON.stringify(layer.model));
       const node = findNode(layout, uuid);
-      if (!node || !node.slots || !node.slots.length || !models[uuid]) {
+      const info = gridInfo(node, prop);
+      if (!info || !models[uuid]) {
         return false;
       }
-      const slot = node.slots[0];
-      const ctx = { all, models, type: preferredType(slot.components, state), like: null };
+      const slot = gridSlot(node, info);
+      const ctx = { all, models, type: preferredType(slot.components, state, info), like: null };
       if (!ctx.type) {
         return false;
       }
@@ -407,7 +457,6 @@
         kids = retype(kids, opts.retype.numbers, opts.retype.id, ctx);
       }
       slot.components = kids;
-      const prop = gridInfo(node).prop;
       models[uuid].resolved = Object.assign({}, models[uuid].resolved);
       models[uuid].resolved[prop] = change.layout;
       // Canvas keeps a copy of a plain value on the prop source, and builds
@@ -416,7 +465,7 @@
       if (source && source[prop]) {
         source[prop] = Object.assign({}, source[prop], { value: change.layout });
       }
-      inOrder.add(stateKey(uuid, change.layout, kids.map((kid) => kid.uuid)));
+      inOrder.add(stateKey(gridKey(uuid, prop), change.layout, kids.map((kid) => kid.uuid)));
       api.store.dispatch({
         type: 'layoutModel/setLayoutModel',
         payload: { layout, model: models, updatePreview: true },
@@ -434,19 +483,21 @@
 
     /* ---- Changes made outside the grid editor --------------------------- */
 
-    /** Every grid of a layout: its layout string and its tiles, by UUID. */
+    /** Every grid of a layout: its layout string and its tiles, by grid key. */
     function gridsIn(layer) {
       const found = new Map();
-      const grids = settings().grids || {};
       const visit = function (nodes) {
         (nodes || []).forEach(function (node) {
-          const info = node.nodeType === 'component' && node.slots && node.slots.length
-            ? grids[typeOf(node)] : null;
-          const data = info && layer.model[node.uuid];
+          const data = node.nodeType === 'component' && node.slots && node.slots.length
+            ? layer.model[node.uuid] : null;
           if (data && data.resolved) {
-            found.set(node.uuid, {
-              value: data.resolved[info.prop] || '',
-              ids: node.slots[0].components.map((kid) => kid.uuid),
+            gridsOf(node).forEach(function (info) {
+              found.set(gridKey(node.uuid, info.prop), {
+                uuid: node.uuid,
+                prop: info.prop,
+                value: data.resolved[info.prop] || '',
+                ids: gridSlot(node, info).components.map((kid) => kid.uuid),
+              });
             });
           }
           visit(node.components);
@@ -476,8 +527,8 @@
     /**
      * The layout a grid needs after a change made outside the grid editor.
      *
-     * @param {string} uuid
-     *   The grid.
+     * @param {string} key
+     *   The grid key.
      * @param {{value: string, ids: string[]}} grid
      *   Its layout string and tiles now.
      * @param {?{value: string, ids: string[]}} old
@@ -488,7 +539,7 @@
      * @return {?string}
      *   The layout string, or null when the grid is fine as it is.
      */
-    function repairFor(uuid, grid, old, wasReady) {
+    function repairFor(key, grid, old, wasReady) {
       const parsed = Model.parseLayout(grid.value);
       if (!parsed) {
         return null;
@@ -497,7 +548,7 @@
       if (!old) {
         return wasReady && !grid.ids.length ? grid.value : null;
       }
-      if (old.value !== grid.value || !inOrder.has(stateKey(uuid, old.value, old.ids))) {
+      if (old.value !== grid.value || !inOrder.has(stateKey(key, old.value, old.ids))) {
         return null;
       }
       const gone = old.ids.some((id) => grid.ids.indexOf(id) === -1);
@@ -560,8 +611,8 @@
         lastFuture = future;
         busy = true;
         try {
-          now.forEach(function (grid, uuid) {
-            const key = stateKey(uuid, grid.value, grid.ids);
+          now.forEach(function (grid, name) {
+            const key = stateKey(name, grid.value, grid.ids);
             if (inOrder.has(key)) {
               return;
             }
@@ -577,13 +628,13 @@
             // Undo and Redo only lead to states that were seen before, so
             // nothing new is worked out for them.
             const next = known
-              || (undone || redone ? null : repairFor(uuid, grid, before.get(uuid), wasReady));
+              || (undone || redone ? null : repairFor(name, grid, before.get(name), wasReady));
             if (!next) {
               inOrder.add(key);
               return;
             }
             const base = Model.parseLayout(next).base;
-            if (write(uuid, { layout: next, plan: identity(base) }, { quiet: true })) {
+            if (write(grid.uuid, grid.prop, { layout: next, plan: identity(base) }, { quiet: true })) {
               repairs.set(key, next);
             }
           });
@@ -628,18 +679,42 @@
       return h(ConnectedField, { inputProps: props, api });
     }
 
+    /**
+     * The layout prop an input belongs to.
+     *
+     * Canvas names the inputs of a component form after the component and
+     * the prop: canvas_component_props[<uuid>][<prop>]...
+     */
+    function propOf(inputProps, node) {
+      const name = String((inputProps.attributes && inputProps.attributes.name) || '');
+      const match = /^[^[]+\[[^\]]+\]\[([^\]]+)\]/.exec(name);
+      const grids = node ? gridsOf(node) : [];
+      if (match && grids.some((grid) => grid.prop === match[1])) {
+        return match[1];
+      }
+      return grids.length === 1 ? grids[0].prop : '';
+    }
+
     function ConnectedField({ inputProps, api }) {
-      const uuid = React.useRef(selectedUuid(api.store.getState())).current;
-      const snap = window.Redux.useSelector((state) => snapshot(state, uuid));
+      const start = React.useRef(null);
+      if (!start.current) {
+        const state = api.store.getState();
+        const uuid = selectedUuid(state);
+        const node = uuid && findNode(present(state).layout, uuid);
+        start.current = { uuid, prop: propOf(inputProps, node), info: null };
+        start.current.info = gridInfo(node, start.current.prop);
+      }
+      const { uuid, prop, info } = start.current;
+      const snap = window.Redux.useSelector((state) => snapshot(state, uuid, prop));
       // Not a grid the store knows about: show the plain input.
-      if (!snap) {
+      if (!snap || !info) {
         return h(Original, inputProps);
       }
       const parts = JSON.parse(snap);
       return h('div', { className: 'canvas-tiles-editor' },
         h('div', { className: 'canvas-tiles-editor__native' }, h(Original, inputProps)),
         h(GridEditor, {
-          api, uuid, value: parts[0], kids: parts[1], types: parts[2], units: parts[3],
+          api, uuid, prop, info, value: parts[0], kids: parts[1], types: parts[2],
         })
       );
     }
@@ -719,14 +794,16 @@
       };
     }
 
-    function GridEditor({ api, uuid, value, kids, types, units }) {
+    function GridEditor({ api, uuid, prop, info, value, kids, types }) {
+      const name = gridKey(uuid, prop);
+      const units = info.units;
       const layout = Model.parseLayout(value) || Model.parseLayout(Model.DEFAULT);
       const base = layout.base;
       const total = Model.tiles(base).reduce((max, t) => Math.max(max, t.n), 0);
 
       // The arrangement on show: the default one, or what a breakpoint does.
       const points = breakpoints();
-      const [tab, setTabState] = React.useState(() => tabs.get(uuid) || '');
+      const [tab, setTabState] = React.useState(() => tabs.get(name) || '');
       const point = points.find((p) => p.name === tab) || null;
       const stored = point ? layout.overrides[point.name] : null;
       const fallback = point && point.columns ? { kind: 'columns', columns: point.columns } : { kind: 'inherit' };
@@ -756,7 +833,7 @@
       const loose = custom ? Model.unplaced(model, total) : [];
 
       const [sel, setSel] = React.useState(function () {
-        const kept = restore && restore.uuid === uuid ? restore.rect : null;
+        const kept = restore && restore.name === name ? restore.rect : null;
         restore = null;
         return kept;
       });
@@ -784,9 +861,9 @@
         };
       }, []);
 
-      const setTab = (name) => {
-        tabs.set(uuid, name);
-        setTabState(name);
+      const setTab = (next) => {
+        tabs.set(name, next);
+        setTabState(next);
         setSel(null);
         setSwapFrom(0);
       };
@@ -794,9 +871,9 @@
       /* -- Saving -- */
 
       const save = (next, plan, nextSel, opts) => {
-        restore = nextSel ? { uuid, rect: nextSel } : null;
+        restore = nextSel ? { name, rect: nextSel } : null;
         setSel(nextSel || null);
-        write(uuid, { layout: Model.serializeLayout(next), plan }, opts);
+        write(uuid, prop, { layout: Model.serializeLayout(next), plan }, opts);
       };
 
       /** Sets or clears what the breakpoint on show does. */
@@ -993,9 +1070,24 @@
 
       /* -- What the buttons can do -- */
 
-      const addRow = Model.addRow(model);
-      const addCol = Model.addColumn(model);
-      const addColTitle = addCol ? 'Add column' : 'Maximum of ' + Model.MAX_COLUMNS + ' columns';
+      // The limits of the grid hold for its default layout. A breakpoint is
+      // there to make things smaller, so only the most columns applies to it.
+      const maxCols = Math.min(Model.MAX_COLUMNS, info.columns.max);
+      const minCols = point ? 1 : info.columns.min;
+      const maxRows = point ? null : info.rows.max;
+      const minRows = point ? 1 : info.rows.min;
+      const fits = (cols, rows) => cols >= minCols && cols <= maxCols
+        && rows >= minRows && (!maxRows || rows <= maxRows);
+      const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
+
+      const addRow = !maxRows || rowCount < maxRows ? Model.addRow(model) : null;
+      const addCol = colCount < maxCols ? Model.addColumn(model) : null;
+      const addColTitle = addCol ? 'Add column' : 'This grid has at most ' + plural(maxCols, 'column');
+      const addRowTitle = addRow ? 'Add row' : 'This grid has at most ' + plural(maxRows, 'row');
+      const presets = Model.PRESETS.filter(function (preset) {
+        const rows = Model.parse(preset.areas).rows;
+        return fits(rows[0].length, rows.length);
+      });
 
       const single = picked.length === 1 && selected.length === 1 ? picked[0] : null;
       const merged = rect ? Model.merge(model, rect) : null;
@@ -1018,7 +1110,7 @@
       const storeState = api.store.getState();
       const all = components(storeState);
       const declared = tileTypes();
-      const offered = offeredTypes(storeState);
+      const offered = offeredTypes(storeState, info);
       const scope = (picked.length ? picked : tiles).map((t) => t.n).filter((n) => n <= kids.length);
       const scopeTypes = scope.map((n) => types[n - 1]).filter((id, i, list) => list.indexOf(id) === i);
       const currentType = scopeTypes.length === 1 && offered.indexOf(scopeTypes[0]) !== -1 ? scopeTypes[0] : '';
@@ -1029,14 +1121,14 @@
       else if (picked.length > 1) {
         typeLabel = 'Type of ' + picked.length + ' selected tiles';
       }
-      const typeId = 'canvas-tiles-type-' + uuid;
+      const typeId = 'canvas-tiles-type-' + uuid + '-' + prop;
 
       // Tiles with settings of their own open in the Canvas settings panel.
       const anySettings = offered.some((id) => hasSettings(all[id]));
       const canOpen = !!single && single.n <= kids.length && hasSettings(all[types[single.n - 1]]);
       const openTile = () => {
         const grid = findNode(present(api.store.getState()).layout, uuid);
-        const kid = grid && grid.slots[0].components[single.n - 1];
+        const kid = grid && gridSlot(grid, info).components[single.n - 1];
         if (kid) {
           api.componentSelectionUtils.setSelectedComponent(kid.uuid);
         }
@@ -1080,6 +1172,18 @@
           link(missing === 1 ? 'Add the missing tile' : 'Add the missing tiles',
             () => save(layout, identity(base), null))
         );
+      }
+      if (editable && !fits(colCount, rowCount)) {
+        // Reached by deleting tiles or dropping components in by hand.
+        const allowed = function (low, high, word) {
+          if (!high) {
+            return 'at least ' + plural(low, word);
+          }
+          return low === high ? plural(low, word) : low + ' to ' + plural(high, word);
+        };
+        note('limits')('This grid is meant to have ' + allowed(minCols, maxCols, 'column') + ' and '
+          + allowed(minRows, maxRows, 'row') + '. It has ' + plural(colCount, 'column') + ' and '
+          + plural(rowCount, 'row') + '.');
       }
       if (extra) {
         note('extra')(extra === 1
@@ -1135,7 +1239,7 @@
         h('span', { 'aria-live': 'polite' }, override.columns === 1 ? '1 column' : override.columns + ' columns'),
         h('button', {
           type: 'button', className: 'canvas-tiles-editor__button', 'aria-label': 'More columns',
-          disabled: override.columns >= Model.MAX_COLUMNS,
+          disabled: override.columns >= Math.min(Model.MAX_COLUMNS, info.columns.max),
           onClick: () => setOverride({ kind: 'columns', columns: override.columns + 1 }, null),
         }, '+')
       );
@@ -1217,8 +1321,8 @@
       return h('div', { className: 'canvas-tiles-editor__grid-editor', onKeyDown },
         tabBar,
         choices,
-        editable && h('div', { className: 'canvas-tiles-editor__presets', role: 'group', 'aria-label': 'Layout presets' },
-          Model.PRESETS.map((p) => h(Preset, {
+        editable && presets.length > 0 && h('div', { className: 'canvas-tiles-editor__presets', role: 'group', 'aria-label': 'Layout presets' },
+          presets.map((p) => h(Preset, {
             key: p.label,
             preset: p,
             pressed: Model.serialize(model) === p.areas,
@@ -1226,11 +1330,11 @@
           }))
         ),
         h('div', { className: 'canvas-tiles-editor__frame' },
-          editable && colCount > 1 && h('div', {
+          editable && colCount > minCols && h('div', {
             className: 'canvas-tiles-editor__rail canvas-tiles-editor__rail--cols',
             style: { gridTemplateColumns: tracks },
           }, range(colCount).map((c) => removeBtn('column', c, () => commit(Model.removeColumn(model, c), null)))),
-          editable && rowCount > 1 && h('div', {
+          editable && rowCount > minRows && h('div', {
             className: 'canvas-tiles-editor__rail canvas-tiles-editor__rail--rows',
             style: { gridTemplateRows: repeat(rowCount) },
           }, range(rowCount).map((r) => removeBtn('row', r, () => commit(Model.removeRow(model, r), null)))),
@@ -1247,7 +1351,8 @@
             type: 'button',
             className: 'canvas-tiles-editor__add canvas-tiles-editor__add--row',
             'aria-label': 'Add row',
-            title: 'Add row',
+            title: addRowTitle,
+            disabled: !addRow,
             onClick: () => commit(addRow, null),
           }, '+')
         ),

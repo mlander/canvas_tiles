@@ -1,0 +1,40 @@
+$schema: https://git.drupalcode.org/project/drupal/-/raw/HEAD/core/assets/schemas/v1/metadata.schema.json
+name: Split section
+status: experimental
+group: Layout
+description: 'Two grids side by side. Shows a component with more than one layout.'
+props:
+  type: object
+  required:
+    - main_layout
+    - aside_layout
+  properties:
+    main_layout:
+      type: string
+      title: Main layout
+      $ref: json-schema-definitions://canvas_tiles.module/layout
+      examples:
+        - 't1 t2'
+    aside_layout:
+      type: string
+      title: Aside layout
+      $ref: json-schema-definitions://canvas_tiles.module/layout
+      examples:
+        - 't1 | t2'
+slots:
+  main:
+    title: Main
+  aside:
+    title: Aside
+libraryOverrides:
+  dependencies:
+    - core/components.canvas_tiles--tiles
+# Each layout prop has a slot of its own. The aside is a single column.
+thirdPartySettings:
+  canvas_tiles:
+    grids:
+      main_layout:
+        slot: main
+      aside_layout:
+        slot: aside
+        columns: { max: 1 }

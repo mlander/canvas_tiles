@@ -1,0 +1,9 @@
+.tiles-split {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: 2rem;
+}
+
+.tiles-split__grid {
+  gap: 1rem;
+}
