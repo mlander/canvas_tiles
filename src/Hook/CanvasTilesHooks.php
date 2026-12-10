@@ -6,6 +6,7 @@ namespace Drupal\canvas_tiles\Hook;
 
 use Drupal\canvas\Plugin\Canvas\ComponentSource\SingleDirectoryComponent;
 use Drupal\canvas\PropShape\CandidateStorablePropShape;
+use Drupal\canvas_tiles\Breakpoints;
 use Drupal\Core\Hook\Attribute\Hook;
 use Drupal\Core\Theme\ComponentPluginManager;
 
@@ -16,6 +17,7 @@ final class CanvasTilesHooks {
 
   public function __construct(
     private readonly ComponentPluginManager $componentPluginManager,
+    private readonly Breakpoints $breakpoints,
   ) {}
 
   /**
@@ -60,8 +62,20 @@ final class CanvasTilesHooks {
   /**
    * Implements hook_js_settings_alter().
    *
-   * Tells the grid editor which components can be used as a tile. A theme or
-   * module marks a component as a tile in its *.component.yml:
+   * Tells the grid editor which components are grids, which can be used as a
+   * tile, and at which breakpoints a layout can change.
+   *
+   * A grid is any component with a string prop annotated
+   * "x-canvas-tiles: areas"; its first slot holds the tiles. Column widths
+   * snap to a number of units, 12 unless the component says otherwise:
+   *
+   * @code
+   * thirdPartySettings:
+   *   canvas_tiles:
+   *     units: 16
+   * @endcode
+   *
+   * A theme or module marks a component as a tile in its *.component.yml:
    *
    * @code
    * thirdPartySettings:
@@ -84,8 +98,19 @@ final class CanvasTilesHooks {
       return;
     }
     $tiles = [];
+    $grids = [];
     foreach ($this->componentPluginManager->getDefinitions() as $plugin_id => $definition) {
       $config = $definition['thirdPartySettings']['canvas_tiles'] ?? [];
+      foreach ($definition['props']['properties'] ?? [] as $prop_name => $prop) {
+        if (\is_array($prop) && ($prop['x-canvas-tiles'] ?? NULL) === 'areas' && !empty($definition['slots'])) {
+          $units = $config['units'] ?? NULL;
+          $grids[SingleDirectoryComponent::convertMachineNameToId($plugin_id)] = [
+            'prop' => (string) $prop_name,
+            'units' => \is_int($units) && $units >= 2 && $units <= 24 ? $units : 12,
+          ];
+          break;
+        }
+      }
       $slots = \array_keys($definition['slots'] ?? []);
       if (empty($config['tile']) || !$slots) {
         continue;
@@ -99,6 +124,8 @@ final class CanvasTilesHooks {
     }
     \ksort($tiles);
     $settings['canvasTiles']['tiles'] = $tiles;
+    $settings['canvasTiles']['grids'] = $grids;
+    $settings['canvasTiles']['breakpoints'] = $this->breakpoints->all();
   }
 
 }

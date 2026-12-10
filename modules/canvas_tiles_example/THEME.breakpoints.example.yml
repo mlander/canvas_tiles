@@ -1,0 +1,20 @@
+# Breakpoints at which a Tiles layout can change.
+#
+# Copy this file into a theme as THEME.breakpoints.yml and replace THEME with
+# the machine name of the theme. The group must be "THEME.canvas_tiles". The
+# breakpoints apply in the order of their weight, so with max-width queries
+# the widest comes first.
+THEME.canvas_tiles.tablet:
+  label: Tablet
+  mediaQuery: '(max-width: 60rem)'
+  weight: 0
+  group: THEME.canvas_tiles
+THEME.canvas_tiles.phone:
+  label: Phone
+  mediaQuery: '(max-width: 36rem)'
+  weight: 1
+  group: THEME.canvas_tiles
+  # Optional. Until an editor decides otherwise, tiles follow each other in
+  # this many columns at this breakpoint.
+  canvas_tiles:
+    columns: 1

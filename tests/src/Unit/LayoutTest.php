@@ -1,0 +1,179 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Drupal\Tests\canvas_tiles\Unit;
+
+use Drupal\canvas_tiles\Layout;
+use Drupal\Tests\UnitTestCase;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
+
+/**
+ * Tests parsing and CSS generation of Tiles layouts.
+ *
+ * @group canvas_tiles
+ */
+#[Group('canvas_tiles')]
+final class LayoutTest extends UnitTestCase {
+
+  /**
+   * The built-in breakpoint list.
+   *
+   * @return list<array{name: string, mediaQuery: string, columns: int|null}>
+   *   The breakpoints.
+   */
+  private static function small(): array {
+    return [['name' => 'small', 'mediaQuery' => '(max-width: 40rem)', 'columns' => 1]];
+  }
+
+  /**
+   * Tests that valid layouts parse and normalize to canonical spacing.
+   */
+  #[DataProvider('validProvider')]
+  public function testValidLayouts(string $input, string $normalized): void {
+    $layout = Layout::parse($input);
+    $this->assertInstanceOf(Layout::class, $layout);
+    $this->assertSame($normalized, $layout->normalized());
+    // Normalizing twice gives the same result.
+    $again = Layout::parse($layout->normalized());
+    $this->assertInstanceOf(Layout::class, $again);
+    $this->assertSame($normalized, $again->normalized());
+  }
+
+  /**
+   * Provides valid layouts.
+   *
+   * @return array<string, array{string, string}>
+   *   Input and normalized output.
+   */
+  public static function validProvider(): array {
+    return [
+      'plain' => ['t1 t2 | t3 t4', 't1 t2 | t3 t4'],
+      'widths' => ['t1 t1 t2 | t3 t4 t2 / 6 3 3', 't1 t1 t2 | t3 t4 t2 / 6 3 3'],
+      'overrides' => [
+        't1 t1 t2 | t3 t4 t2 / 6 3 3 @medium: 2 @small: t2 | t1 | t3 | t4',
+        't1 t1 t2 | t3 t4 t2 / 6 3 3 @medium: 2 @small: t2 | t1 | t3 | t4',
+      ],
+      'inherit' => ['t1 t2 @small: inherit', 't1 t2 @small: inherit'],
+      'extra whitespace' => ["  t1   t2|t3  t4  /  1  2 \n@small:   2 ", 't1 t2 | t3 t4 / 1 2 @small: 2'],
+      'empty cell' => ['t1 . | t2 t3', 't1 . | t2 t3'],
+      'twelve columns' => ['t1 t2 t3 t4 t5 t6 t7 t8 t9 t10 t11 t12', 't1 t2 t3 t4 t5 t6 t7 t8 t9 t10 t11 t12'],
+    ];
+  }
+
+  /**
+   * Tests that invalid base arrangements fail to parse.
+   */
+  #[DataProvider('invalidProvider')]
+  public function testInvalidLayouts(string $input): void {
+    $this->assertNull(Layout::parse($input));
+  }
+
+  /**
+   * Provides invalid layouts.
+   *
+   * @return array<string, array{string}>
+   *   One input per case.
+   */
+  public static function invalidProvider(): array {
+    return [
+      'empty' => [''],
+      'ragged rows' => ['t1 t2 | t3'],
+      'non rectangular tile' => ['t1 t1 | t2 t1'],
+      'split tile' => ['t1 t2 t1'],
+      'too many columns' => ['t1 t2 t3 t4 t5 t6 t7 t8 t9 t10 t11 t12 t13'],
+      'only empty cells' => ['. .'],
+      'widths too few' => ['t1 t2 / 1'],
+      'widths too many' => ['t1 t2 / 1 2 3'],
+      'zero width' => ['t1 t2 / 0 1'],
+      'bad cell' => ['t0 t1'],
+      'two width sections' => ['t1 t2 / 1 1 / 1 1'],
+    ];
+  }
+
+  /**
+   * Tests that an invalid override is dropped and a valid one is kept.
+   */
+  public function testInvalidOverrideIsDropped(): void {
+    $layout = Layout::parse('t1 t2 | t3 t4 @medium: t1 t2 | t3 @small: 2 @large: 13 @wide: inherit');
+    $this->assertInstanceOf(Layout::class, $layout);
+    $this->assertSame('t1 t2 | t3 t4 @small: 2 @wide: inherit', $layout->normalized());
+    $this->assertSame(['small', 'wide'], $layout->overrideNames());
+    $this->assertSame(2, $layout->columnCount());
+  }
+
+  /**
+   * Tests that the last override with a given name wins.
+   */
+  public function testLastOverrideWins(): void {
+    $layout = Layout::parse('t1 t2 @small: 2 @small: 3');
+    $this->assertInstanceOf(Layout::class, $layout);
+    $this->assertSame('t1 t2 @small: 3', $layout->normalized());
+  }
+
+  /**
+   * Tests CSS for a plain layout and the built-in small breakpoint.
+   */
+  public function testCssPlain(): void {
+    $layout = Layout::parse('t1 t2 | t3 t4');
+    $this->assertInstanceOf(Layout::class, $layout);
+    $expected = '.g{grid-template-areas:"t1 t2" "t3 t4";grid-template-columns:repeat(2,minmax(0,1fr))}'
+      . '.g>:nth-child(1){grid-area:t1}.g>:nth-child(2){grid-area:t2}'
+      . '.g>:nth-child(3){grid-area:t3}.g>:nth-child(4){grid-area:t4}'
+      . '@media (max-width: 40rem){.g{grid-template-areas:none;grid-template-columns:repeat(1,minmax(0,1fr))}'
+      . '.g>:nth-child(n){grid-area:auto}}';
+    $this->assertSame($expected, $layout->toCss('g', self::small()));
+  }
+
+  /**
+   * Tests that inherit suppresses the breakpoint default.
+   */
+  public function testCssInherit(): void {
+    $layout = Layout::parse('t1 t2 @small: inherit');
+    $this->assertInstanceOf(Layout::class, $layout);
+    $expected = '.g{grid-template-areas:"t1 t2";grid-template-columns:repeat(2,minmax(0,1fr))}'
+      . '.g>:nth-child(1){grid-area:t1}.g>:nth-child(2){grid-area:t2}';
+    $this->assertSame($expected, $layout->toCss('g', self::small()));
+  }
+
+  /**
+   * Tests widths with a columns override and an arrangement override.
+   */
+  public function testCssWidthsAndOverrides(): void {
+    $layout = Layout::parse('t1 t1 t2 | t3 t4 t2 / 6 3 3 @medium: 2 @small: t2 | t1 | t3 | t4');
+    $this->assertInstanceOf(Layout::class, $layout);
+    $breakpoints = [
+      ['name' => 'medium', 'mediaQuery' => '(max-width: 60rem)', 'columns' => NULL],
+      ['name' => 'small', 'mediaQuery' => '(max-width: 40rem)', 'columns' => 1],
+    ];
+    $expected = '.g{grid-template-areas:"t1 t1 t2" "t3 t4 t2";grid-template-columns:minmax(0,6fr) minmax(0,3fr) minmax(0,3fr)}'
+      . '.g>:nth-child(1){grid-area:t1}.g>:nth-child(2){grid-area:t2}'
+      . '.g>:nth-child(3){grid-area:t3}.g>:nth-child(4){grid-area:t4}'
+      . '@media (max-width: 60rem){.g{grid-template-areas:none;grid-template-columns:repeat(2,minmax(0,1fr))}'
+      . '.g>:nth-child(n){grid-area:auto}}'
+      . '@media (max-width: 40rem){.g{grid-template-areas:"t2" "t1" "t3" "t4";grid-template-columns:repeat(1,minmax(0,1fr))}'
+      . '.g>:nth-child(n){grid-area:auto}'
+      . '.g>:nth-child(1){grid-area:t1}.g>:nth-child(2){grid-area:t2}'
+      . '.g>:nth-child(3){grid-area:t3}.g>:nth-child(4){grid-area:t4}}';
+    $this->assertSame($expected, $layout->toCss('g', $breakpoints));
+  }
+
+  /**
+   * Tests that unsafe characters are removed from media queries.
+   */
+  public function testCssCleansMediaQuery(): void {
+    $layout = Layout::parse('t1');
+    $this->assertInstanceOf(Layout::class, $layout);
+    $breakpoints = [
+      ['name' => 'small', 'mediaQuery' => ' (max-width: 40rem) }; <b> ', 'columns' => 1],
+      ['name' => 'wide', 'mediaQuery' => '{};<>', 'columns' => 1],
+    ];
+    $expected = '.g{grid-template-areas:"t1";grid-template-columns:repeat(1,minmax(0,1fr))}'
+      . '.g>:nth-child(1){grid-area:t1}'
+      . '@media (max-width: 40rem)  b{.g{grid-template-areas:none;grid-template-columns:repeat(1,minmax(0,1fr))}'
+      . '.g>:nth-child(n){grid-area:auto}}';
+    $this->assertSame($expected, $layout->toCss('g', $breakpoints));
+  }
+
+}

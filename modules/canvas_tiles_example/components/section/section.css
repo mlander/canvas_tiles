@@ -1,0 +1,11 @@
+.tiles-section__heading {
+  margin: 0 0 1rem;
+}
+
+.tiles-section__grid--tight {
+  gap: 0.25rem;
+}
+
+.tiles-section__grid--roomy {
+  gap: 2rem;
+}

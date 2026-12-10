@@ -332,4 +332,104 @@ test('a large grid has no tile cap', () => {
   assertAccounted(m, more);
 });
 
+test('column widths parse, serialize and reject a wrong count', () => {
+  const m = p('t1 t1 t2 | t3 t4 t2 / 6 3 3');
+  assert.deepStrictEqual(m.cols, [6, 3, 3]);
+  assert.strictEqual(s(m), 't1 t1 t2 | t3 t4 t2 / 6 3 3');
+  assert.strictEqual(p('t1 t2 / 6'), null);
+  assert.strictEqual(p('t1 t2 / 6 0'), null);
+  assert.strictEqual(p('t1 t2 / 6 6 / 1 1'), null);
+  // Equal widths are the same as no widths.
+  assert.strictEqual(s(p('t1 t2 / 6 6')), 't1 t2');
+});
+
+test('resizeColumn moves whole units between two columns', () => {
+  const m = p('t1 t2 t3');
+  assert.strictEqual(s(M.resizeColumn(m, 0, 2, 12)), 't1 t2 t3 / 6 2 4');
+  const wide = p('t1 t2 t3 / 6 2 4');
+  assert.strictEqual(s(M.resizeColumn(wide, 1, -5, 12)), 't1 t2 t3 / 6 1 5');
+  assert.strictEqual(M.resizeColumn(p('t1 t2 / 11 1'), 0, 1, 12), null);
+  assert.strictEqual(M.resizeColumn(m, 2, 1, 12), null);
+  assert.strictEqual(M.resizeColumn(m, 0, 0, 12), null);
+  // Five columns do not divide twelve units evenly.
+  assert.strictEqual(s(M.resizeColumn(p('t1 t2 t3 t4 t5'), 3, 1, 12)), 't1 t2 t3 t4 t5 / 3 3 2 3 1');
+  assert.strictEqual(s(M.equalColumns(wide)), 't1 t2 t3');
+  assert.deepStrictEqual(M.shares(wide), [6, 2, 4]);
+  assert.deepStrictEqual(M.shares(m), [1, 1, 1]);
+});
+
+test('operations carry column widths along', () => {
+  const m = p('t1 t2 t3 / 6 3 3');
+  assert.strictEqual(s(M.merge(m, { r0: 0, c0: 1, r1: 0, c1: 2 }).model), 't1 t2 t2 / 6 3 3');
+  assert.strictEqual(s(M.addRow(m).model), 't1 t2 t3 | t4 t5 t6 / 6 3 3');
+  // Equal results drop the widths.
+  assert.strictEqual(s(M.addColumn(m).model), 't1 t2 t3 t4');
+  assert.strictEqual(s(M.addColumn(p('t1 t2 / 8 4')).model), 't1 t2 t3');
+  assert.strictEqual(s(M.addColumn(p('t1 t2 / 9 3')).model), 't1 t2 t3 / 5 3 4');
+  assert.strictEqual(s(M.removeColumn(m, 2).model), 't1 t2');
+  assert.strictEqual(s(M.removeColumn(m, 0).model), 't1 t2 / 9 3');
+  assert.strictEqual(s(M.applyPreset(m, 't1 t2').model), 't1 t2');
+});
+
+test('parseLayout reads overrides and drops unreadable ones', () => {
+  const str = 't1 t1 t2 | t3 t4 t2 / 6 3 3 @medium: 2 @small: t2 | t1 | t3 | t4 @tiny: inherit';
+  const l = M.parseLayout(str);
+  assert.strictEqual(s(l.base), 't1 t1 t2 | t3 t4 t2 / 6 3 3');
+  assert.deepStrictEqual(l.overrides.medium, { kind: 'columns', columns: 2 });
+  assert.strictEqual(l.overrides.small.kind, 'custom');
+  assert.strictEqual(s(l.overrides.small.model), 't2 | t1 | t3 | t4');
+  assert.deepStrictEqual(l.overrides.tiny, { kind: 'inherit' });
+  assert.strictEqual(M.serializeLayout(l), str);
+  const partial = M.parseLayout('t1 t2 @a: 99 @b: t1 t2 | t1 @c: 1');
+  assert.deepStrictEqual(Object.keys(partial.overrides), ['c']);
+  assert.strictEqual(M.parseLayout('t1 | t2 t3 @small: 1'), null);
+  assert.strictEqual(M.serializeLayout(M.parseLayout('t1 t2')), 't1 t2');
+});
+
+test('applyBase keeps overrides in step with the default arrangement', () => {
+  const l = M.parseLayout('t1 t2 | t3 t4 @small: t4 | t3 | t2 | t1 @medium: 2');
+  // Merge tiles 1 and 2: old 3 becomes 2, old 4 becomes 3, old 2 is gone.
+  const merged = M.applyBase(l, M.merge(l.base, { r0: 0, c0: 0, r1: 0, c1: 1 }));
+  assert.strictEqual(M.serializeLayout(merged), 't1 t1 | t2 t3 @small: t3 | t2 | t1 @medium: 2');
+  // A new row adds tiles the override does not place.
+  const grown = M.applyBase(l, M.addRow(l.base));
+  assert.strictEqual(s(grown.overrides.small.model), 't4 | t3 | t2 | t1');
+  assert.deepStrictEqual(M.unplaced(grown.overrides.small.model, 6), [5, 6]);
+  // An override left without any tile is dropped.
+  const one = M.parseLayout('t1 t2 @small: t2');
+  const gone = M.applyBase(one, M.removeColumn(one.base, 1));
+  assert.deepStrictEqual(gone.overrides, {});
+});
+
+test('place turns a change of an override back into tile numbers', () => {
+  const o = p('t3 t1 | t2 t4');
+  // Merging the top row: tile 3 stays, tile 1 loses its place.
+  const merged = M.place(M.merge(o, { r0: 0, c0: 0, r1: 0, c1: 1 }), 4);
+  assert.strictEqual(s(merged), 't3 t3 | t2 t4');
+  assert.deepStrictEqual(M.unplaced(merged, 4), [1]);
+  // Splitting it again hands the free place to the tile without one.
+  assert.strictEqual(s(M.place(M.split(merged, 3), 4)), 't3 t1 | t2 t4');
+  // A new row has nobody to hold, so it stays empty.
+  assert.strictEqual(s(M.place(M.addRow(o), 4)), 't3 t1 | t2 t4 | . .');
+  // Swapping two tiles keeps every other tile in place.
+  assert.strictEqual(s(M.place(M.swap(o, 3, 4), 4)), 't4 t1 | t2 t3');
+  assert.strictEqual(M.swap(o, 3, 3), null);
+  assert.strictEqual(M.swap(o, 3, 9), null);
+});
+
+test('swap in the default arrangement reorders the tiles', () => {
+  const change = M.swap(p('t1 t2 | t3 t3'), 1, 3);
+  assert.strictEqual(s(change.model), 't1 t2 | t3 t3');
+  assert.deepStrictEqual(change.plan.tiles.map((t) => t.from), [3, 2, 1]);
+});
+
+test('flow, orderDiffers and emptyCells', () => {
+  assert.strictEqual(s(M.flow(5, 2)), 't1 t2 | t3 t4 | t5 .');
+  assert.strictEqual(s(M.flow(3, 1)), 't1 | t2 | t3');
+  assert.strictEqual(M.orderDiffers(p('t1 t2 | t3 t4')), false);
+  assert.strictEqual(M.orderDiffers(p('t2 t1 | t3 t4')), true);
+  assert.strictEqual(M.orderDiffers(p('t1 t3 | t1 t4')), false);
+  assert.deepStrictEqual(M.emptyCells(p('t1 . | . t2')).map((c) => [c.r0, c.c0]), [[0, 1], [1, 0]]);
+});
+
 console.log('ok ' + count + ' tests');

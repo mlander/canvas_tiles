@@ -2,18 +2,26 @@
  * @file
  * Pure layout model for the Canvas Tiles grid editor. No DOM access.
  *
- * A layout string is a CSS grid-template-areas value: rows separated by " | ",
- * cells by a space. Each cell is t<k> or "." for an empty cell. Tile number k
- * is the position of a child component in the slot, counted from one, so
- * there is no upper limit. Cells sharing a number form one rectangular tile.
+ * An arrangement string is a CSS grid-template-areas value: rows separated by
+ * " | ", cells by a space. Each cell is t<k> or "." for an empty cell. Tile
+ * number k is the position of a child component in the slot, counted from
+ * one, so there is no upper limit. Cells sharing a number form one rectangular
+ * tile. Column widths may follow after " / ", one whole number per column:
+ * "t1 t1 t2 | t3 t4 t2 / 6 3 3".
  *
- * A model is { rows: number[][] } holding the tile number of each cell, or 0
- * for an empty cell. Operations return a change { model, plan }. The new model
- * is always canonical (tiles numbered in reading order). The plan tells the
- * caller what to do with the child components: plan.tiles[i] describes new
- * tile i + 1 (the old tile it continues and the old tiles it absorbs), and
- * plan.removed lists old tiles whose child is deleted. Every function returns
- * new data; inputs are not mutated.
+ * A layout string is the default arrangement, followed by one override per
+ * breakpoint: "t1 t2 | t3 t4 @medium: 2 @small: t2 | t1 | t3 | t4". An
+ * override is a number (tiles flow in order into that many columns), an
+ * arrangement of the same tiles, or "inherit" (no change at this breakpoint).
+ *
+ * A model is { rows: number[][], cols?: number[] } holding the tile number of
+ * each cell, or 0 for an empty cell, and the column widths when they differ.
+ * Operations return a change { model, plan }. The new model is always
+ * canonical (tiles numbered in reading order). The plan tells the caller what
+ * to do with the child components: plan.tiles[i] describes new tile i + 1
+ * (the old tile it continues and the old tiles it absorbs), and plan.removed
+ * lists old tiles whose child is deleted. Every function returns new data;
+ * inputs are not mutated.
  */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) {
@@ -28,6 +36,8 @@
   const MAX_COLUMNS = 12;
   const DEFAULT = 't1 t2 | t3 t4';
   const TOKEN_PATTERN = /^t[1-9][0-9]*$/;
+  const WIDTH_PATTERN = /^[1-9][0-9]*$/;
+  const NAME_PATTERN = /^([a-z0-9_]+):\s*(.+)$/;
 
   const PRESETS = [
     { id: 'cols-2', label: '2 columns', areas: 't1 t2' },
@@ -79,13 +89,40 @@
     });
   }
 
-  /** Parses a layout string into a model, or returns null when invalid. */
+  /** Column widths, or undefined when all columns are equally wide. */
+  function tidyCols(cols) {
+    return cols && cols.some((w) => w !== cols[0]) ? cols.slice() : undefined;
+  }
+
+  /** A model of the given rows, with column widths when they differ. */
+  function build(rows, cols) {
+    const model = { rows };
+    const widths = tidyCols(cols);
+    if (widths) {
+      model.cols = widths;
+    }
+    return model;
+  }
+
+  /** Gives a change the column widths that belong to its new model. */
+  function keep(change, cols) {
+    if (change) {
+      change.model = build(change.model.rows, cols);
+    }
+    return change;
+  }
+
+  /** Parses an arrangement string into a model; null when invalid. */
   function parse(str) {
     if (typeof str !== 'string' || str.trim() === '') {
       return null;
     }
+    const parts = str.trim().split(/\s*\/\s*/);
+    if (parts.length > 2) {
+      return null;
+    }
     const rows = [];
-    for (const rowStr of str.trim().split(/\s*\|\s*/)) {
+    for (const rowStr of parts[0].split(/\s*\|\s*/)) {
       const cells = rowStr.split(/\s+/);
       const row = [];
       for (const token of cells) {
@@ -111,13 +148,78 @@
     if (!tilesAreRects(rows) || boxes(rows).length === 0) {
       return null;
     }
-    return { rows };
+    if (parts.length === 1) {
+      return { rows };
+    }
+    const cols = parts[1].split(/\s+/);
+    if (cols.length !== width || !cols.every((w) => WIDTH_PATTERN.test(w))) {
+      return null;
+    }
+    return build(rows, cols.map((w) => parseInt(w, 10)));
   }
 
   function serialize(model) {
-    return model.rows
+    const rows = model.rows
       .map((row) => row.map((n) => (n === 0 ? '.' : 't' + n)).join(' '))
       .join(' | ');
+    return model.cols ? rows + ' / ' + model.cols.join(' ') : rows;
+  }
+
+  /**
+   * Parses a layout string; null when the default arrangement is invalid.
+   *
+   * @return {?{base: Object, overrides: Object<string, Object>}}
+   *   Overrides are keyed by breakpoint name. Each is { kind: 'columns',
+   *   columns }, { kind: 'custom', model } or { kind: 'inherit' }. An override
+   *   that cannot be read is left out.
+   */
+  function parseLayout(str) {
+    if (typeof str !== 'string') {
+      return null;
+    }
+    const parts = str.trim().split(/\s+@/);
+    const base = parse(parts[0]);
+    if (!base) {
+      return null;
+    }
+    const overrides = {};
+    parts.slice(1).forEach(function (part) {
+      const match = NAME_PATTERN.exec(part.trim());
+      if (!match) {
+        return;
+      }
+      const value = match[2].trim();
+      if (value === 'inherit') {
+        overrides[match[1]] = { kind: 'inherit' };
+      }
+      else if (/^[0-9]+$/.test(value)) {
+        const columns = parseInt(value, 10);
+        if (columns >= 1 && columns <= MAX_COLUMNS) {
+          overrides[match[1]] = { kind: 'columns', columns };
+        }
+      }
+      else {
+        const model = parse(value);
+        if (model) {
+          overrides[match[1]] = { kind: 'custom', model };
+        }
+      }
+    });
+    return { base, overrides };
+  }
+
+  function serializeLayout(layout) {
+    return Object.keys(layout.overrides).reduce(function (str, name) {
+      const o = layout.overrides[name];
+      let value = 'inherit';
+      if (o.kind === 'columns') {
+        value = String(o.columns);
+      }
+      else if (o.kind === 'custom') {
+        value = serialize(o.model);
+      }
+      return str + ' @' + name + ': ' + value;
+    }, serialize(layout.base));
   }
 
   function isValid(str) {
@@ -202,7 +304,7 @@
 
   /** Renumbers tiles 1..count in reading order of their top-left cells. */
   function canonical(model) {
-    return finish(model.rows, {}, []).model;
+    return build(finish(model.rows, {}, []).model.rows, model.cols);
   }
 
   /**
@@ -239,7 +341,7 @@
         matrix[y][x] = survivor;
       }
     }
-    return finish(matrix, { [survivor]: found.slice(1) }, []);
+    return keep(finish(matrix, { [survivor]: found.slice(1) }, []), model.cols);
   }
 
   function findTile(model, n) {
@@ -266,7 +368,7 @@
         }
       }
     }
-    return finish(matrix, {}, []);
+    return keep(finish(matrix, {}, []), model.cols);
   }
 
   function addRow(model) {
@@ -277,7 +379,7 @@
       row.push(-i);
     }
     matrix.push(row);
-    return finish(matrix, {}, []);
+    return keep(finish(matrix, {}, []), model.cols);
   }
 
   function addColumn(model) {
@@ -286,7 +388,7 @@
     }
     const matrix = cloneRows(model.rows);
     matrix.forEach((row, i) => row.push(-(i + 1)));
-    return finish(matrix, {}, []);
+    return keep(finish(matrix, {}, []), widen(model.cols));
   }
 
   function removeRow(model, index) {
@@ -298,7 +400,7 @@
       .map((t) => t.n);
     const matrix = cloneRows(model.rows);
     matrix.splice(index, 1);
-    return finish(matrix, {}, removed);
+    return keep(finish(matrix, {}, removed), model.cols);
   }
 
   function removeColumn(model, index) {
@@ -310,7 +412,7 @@
       .map((t) => t.n);
     const matrix = cloneRows(model.rows);
     matrix.forEach((row) => row.splice(index, 1));
-    return finish(matrix, {}, removed);
+    return keep(finish(matrix, {}, removed), narrow(model.cols, index));
   }
 
   /**
@@ -335,13 +437,220 @@
     if (old.length > total) {
       absorbMap[old[total - 1]] = old.slice(total);
     }
-    return finish(matrix, absorbMap, []);
+    return keep(finish(matrix, absorbMap, []), target.cols);
+  }
+
+  /** Exchanges the places of two tiles. */
+  function swap(model, a, b) {
+    if (a === b || !findTile(model, a) || !findTile(model, b)) {
+      return null;
+    }
+    const matrix = model.rows.map((row) => row.map((n) => {
+      if (n === a) {
+        return b;
+      }
+      return n === b ? a : n;
+    }));
+    return keep(finish(matrix, {}, []), model.cols);
+  }
+
+  /* ---- Column widths --------------------------------------------------- */
+
+  /** Widths for a column added at the end: half of the widest column. */
+  function widen(cols) {
+    if (!cols) {
+      return undefined;
+    }
+    const widest = cols.lastIndexOf(Math.max.apply(null, cols));
+    const taken = Math.floor(cols[widest] / 2);
+    if (taken < 1) {
+      return undefined;
+    }
+    const next = cols.slice();
+    next[widest] -= taken;
+    next.push(taken);
+    return next;
+  }
+
+  /** Widths after a column is removed: its neighbor takes the width. */
+  function narrow(cols, index) {
+    if (!cols) {
+      return undefined;
+    }
+    const next = cols.slice();
+    next[index > 0 ? index - 1 : 1] += next[index];
+    next.splice(index, 1);
+    return next;
+  }
+
+  /** Splits a number of units over columns as evenly as whole numbers allow. */
+  function spread(units, width) {
+    if (units < width) {
+      return null;
+    }
+    const share = Math.floor(units / width);
+    const rest = units % width;
+    return Array.from({ length: width }, (_, i) => share + (i < rest ? 1 : 0));
+  }
+
+  /** The relative width of every column. */
+  function shares(model) {
+    return model.cols ? model.cols.slice() : model.rows[0].map(() => 1);
+  }
+
+  /**
+   * Moves the border between column index and the next one by delta units.
+   *
+   * Equal columns first get whole units out of the given total. Returns the
+   * new model, or null when nothing changes.
+   */
+  function resizeColumn(model, index, delta, units) {
+    const width = model.rows[0].length;
+    if (index < 0 || index >= width - 1 || !delta) {
+      return null;
+    }
+    const cols = model.cols ? model.cols.slice() : spread(units, width);
+    if (!cols) {
+      return null;
+    }
+    const pair = cols[index] + cols[index + 1];
+    const left = Math.max(1, Math.min(pair - 1, cols[index] + delta));
+    if (left === cols[index]) {
+      return null;
+    }
+    cols[index] = left;
+    cols[index + 1] = pair - left;
+    return build(cloneRows(model.rows), cols);
+  }
+
+  /** The same arrangement with equally wide columns. */
+  function equalColumns(model) {
+    return { rows: cloneRows(model.rows) };
+  }
+
+  /* ---- Breakpoint overrides -------------------------------------------- */
+
+  /** Single empty cells, shaped like tiles with number 0. */
+  function emptyCells(model) {
+    const cells = [];
+    model.rows.forEach((row, r) => row.forEach((n, c) => {
+      if (n === 0) {
+        cells.push({ n: 0, r0: r, c0: c, r1: r, c1: c });
+      }
+    }));
+    return cells;
+  }
+
+  /** Drops rows and columns that hold no tile; null when no tile is left. */
+  function tidy(model) {
+    let rows = model.rows.filter((row) => row.some((n) => n !== 0));
+    if (!rows.length) {
+      return null;
+    }
+    let cols = model.cols;
+    for (let c = rows[0].length - 1; c >= 0 && rows[0].length > 1; c--) {
+      if (rows.every((row) => row[c] === 0)) {
+        rows = rows.map((row) => row.filter((_, i) => i !== c));
+        cols = narrow(cols, c);
+      }
+    }
+    return build(rows, cols);
+  }
+
+  /**
+   * Carries an override arrangement over a change of the default arrangement.
+   *
+   * Tiles keep their place under their new number. A tile that no longer
+   * exists leaves its cells empty. Returns null when no tile is left.
+   */
+  function remap(model, plan) {
+    const numbers = {};
+    plan.tiles.forEach((t, i) => {
+      if (t.from) {
+        numbers[t.from] = i + 1;
+      }
+    });
+    return tidy(build(model.rows.map((row) => row.map((n) => numbers[n] || 0)), model.cols));
+  }
+
+  /** Applies a change of the default arrangement to a whole layout. */
+  function applyBase(layout, change) {
+    const overrides = {};
+    Object.keys(layout.overrides).forEach(function (name) {
+      const o = layout.overrides[name];
+      if (o.kind !== 'custom') {
+        overrides[name] = o;
+        return;
+      }
+      const model = remap(o.model, change.plan);
+      if (model) {
+        overrides[name] = { kind: 'custom', model };
+      }
+    });
+    return { base: change.model, overrides };
+  }
+
+  /** Tile numbers up to total that an arrangement does not place. */
+  function unplaced(model, total) {
+    const placed = new Set(tiles(model).map((t) => t.n));
+    const free = [];
+    for (let n = 1; n <= total; n++) {
+      if (!placed.has(n)) {
+        free.push(n);
+      }
+    }
+    return free;
+  }
+
+  /**
+   * Turns a change made to an override arrangement back into tile numbers.
+   *
+   * An override arranges tiles that already exist, so it never creates or
+   * deletes one. A place the change left without a tile takes the lowest tile
+   * that has no place, or stays empty. Returns the new arrangement, or null
+   * when it would hold no tile.
+   */
+  function place(change, total) {
+    if (!change) {
+      return null;
+    }
+    const kept = new Set(change.plan.tiles.map((t) => t.from).filter((n) => n));
+    const free = [];
+    for (let n = 1; n <= total; n++) {
+      if (!kept.has(n)) {
+        free.push(n);
+      }
+    }
+    const numbers = change.plan.tiles.map((t) => t.from || free.shift() || 0);
+    const rows = change.model.rows.map((row) => row.map((k) => (k === 0 ? 0 : numbers[k - 1])));
+    return rows.some((row) => row.some((n) => n !== 0)) ? build(rows, change.model.cols) : null;
+  }
+
+  /** Tiles 1..total in order, in rows of the given number of columns. */
+  function flow(total, columns) {
+    const rows = [];
+    for (let n = 1; n <= total; n += columns) {
+      rows.push(Array.from({ length: columns }, (_, i) => (n + i <= total ? n + i : 0)));
+    }
+    return { rows };
+  }
+
+  /** True when tiles do not appear in the order of their numbers. */
+  function orderDiffers(model) {
+    const seen = tiles(model)
+      .slice()
+      .sort((a, b) => a.r0 - b.r0 || a.c0 - b.c0)
+      .map((t) => t.n);
+    return seen.some((n, i) => i > 0 && n < seen[i - 1]);
   }
 
   return {
     MAX_COLUMNS, DEFAULT, PRESETS,
-    parse, serialize, isValid, tiles, count, expandRect, canonical,
+    parse, serialize, parseLayout, serializeLayout, isValid, tiles, count,
+    expandRect, canonical, emptyCells,
     merge, canSplit, split, addRow, addColumn, removeRow, removeColumn,
-    applyPreset,
+    applyPreset, swap,
+    shares, resizeColumn, equalColumns,
+    applyBase, remap, place, unplaced, flow, orderDiffers,
   };
 });

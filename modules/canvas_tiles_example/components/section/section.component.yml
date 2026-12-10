@@ -1,0 +1,45 @@
+$schema: https://git.drupalcode.org/project/drupal/-/raw/HEAD/core/assets/schemas/v1/metadata.schema.json
+name: Tiles section
+status: experimental
+group: Layout
+description: 'A grid of tiles under a heading. Shows how a theme adds settings of its own to a grid.'
+props:
+  type: object
+  required:
+    - layout
+    - spacing
+  properties:
+    heading:
+      type: string
+      title: Heading
+      examples:
+        - 'Our services'
+    layout:
+      type: string
+      title: Layout
+      description: 'Drag across tiles to select them, then merge them into one.'
+      x-canvas-tiles: areas
+      examples:
+        - 't1 t2 t3'
+    spacing:
+      type: string
+      title: Spacing
+      enum:
+        - tight
+        - roomy
+      meta:enum:
+        tight: Tight
+        roomy: Roomy
+      examples:
+        - roomy
+slots:
+  tiles:
+    title: Tiles
+    description: 'Each component placed here is one tile of the grid, in order.'
+# The grid styles of the Tiles component, and column widths in sixths.
+libraryOverrides:
+  dependencies:
+    - core/components.canvas_tiles--tiles
+thirdPartySettings:
+  canvas_tiles:
+    units: 6

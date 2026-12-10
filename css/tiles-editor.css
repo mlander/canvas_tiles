@@ -62,6 +62,83 @@
   background: var(--accent-9, #3e63dd);
 }
 
+/* Breakpoint tabs and what a breakpoint does. */
+.canvas-tiles-editor__tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1, 4px);
+  border-bottom: 1px solid var(--gray-a5, rgba(128, 128, 128, 0.25));
+}
+
+.canvas-tiles-editor__tab {
+  padding: var(--space-1, 4px) var(--space-2, 8px);
+  font-size: var(--font-size-1, 12px);
+  color: var(--gray-11, #666);
+  background: none;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  cursor: pointer;
+}
+
+.canvas-tiles-editor__tab.is-active {
+  color: var(--accent-11, #3a5bc7);
+  border-bottom-color: var(--accent-9, #3e63dd);
+}
+
+/* A breakpoint that changes the layout carries a dot. */
+.canvas-tiles-editor__tab.is-changed::after {
+  content: "";
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  margin-left: 4px;
+  vertical-align: middle;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.canvas-tiles-editor__query {
+  margin: 0;
+  font-family: var(--code-font-family, monospace);
+  font-size: var(--font-size-1, 12px);
+  color: var(--gray-10, #777);
+}
+
+.canvas-tiles-editor__modes {
+  display: flex;
+  border: 1px solid var(--gray-a6, rgba(128, 128, 128, 0.3));
+  border-radius: var(--radius-2, 4px);
+  overflow: hidden;
+}
+
+.canvas-tiles-editor__mode {
+  flex: 1;
+  padding: var(--space-1, 4px) var(--space-2, 8px);
+  font-size: var(--font-size-1, 12px);
+  color: var(--gray-11, #666);
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.canvas-tiles-editor__mode + .canvas-tiles-editor__mode {
+  border-left: 1px solid var(--gray-a6, rgba(128, 128, 128, 0.3));
+}
+
+.canvas-tiles-editor__mode[aria-pressed="true"] {
+  color: var(--accent-11, #3a5bc7);
+  background: var(--accent-a3, rgba(62, 99, 221, 0.12));
+  font-weight: 500;
+}
+
+.canvas-tiles-editor__stepper {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2, 8px);
+  font-size: var(--font-size-1, 12px);
+}
+
 /* Frame: remove rails above/left, add buttons right/below the diagram. */
 .canvas-tiles-editor__frame {
   display: grid;
@@ -72,6 +149,7 @@
 }
 
 .canvas-tiles-editor__diagram {
+  position: relative;
   grid-column: 2;
   grid-row: 2;
   display: grid;
@@ -81,6 +159,49 @@
   user-select: none;
   -webkit-user-select: none;
   touch-action: none;
+}
+
+/* A layout that is shown but cannot be edited here. */
+.canvas-tiles-editor__diagram.is-fixed {
+  opacity: 0.6;
+}
+
+.canvas-tiles-editor__diagram.is-fixed .canvas-tiles-editor__tile {
+  cursor: default;
+}
+
+/* The border between two columns, dragged to resize them. */
+.canvas-tiles-editor__resize {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 10px;
+  margin-left: -5px;
+  cursor: col-resize;
+  touch-action: none;
+  border-radius: 2px;
+}
+
+.canvas-tiles-editor__resize::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 4px;
+  width: 2px;
+  border-radius: 1px;
+  background: transparent;
+  transition: background-color 120ms;
+}
+
+.canvas-tiles-editor__resize:hover::after,
+.canvas-tiles-editor__resize:focus-visible::after,
+.canvas-tiles-editor__resize.is-active::after {
+  background: var(--accent-9, #3e63dd);
+}
+
+.canvas-tiles-editor__resize:focus-visible {
+  outline: 2px solid var(--accent-9, #3e63dd);
 }
 
 .canvas-tiles-editor__rail {
@@ -138,9 +259,14 @@
   pointer-events: none;
 }
 
-.canvas-tiles-editor__tile.is-missing {
+.canvas-tiles-editor__tile.is-missing,
+.canvas-tiles-editor__tile.is-empty {
   background: transparent;
   border-style: dashed;
+}
+
+.canvas-tiles-editor__tile.is-empty.is-selected {
+  background: var(--accent-a3, rgba(62, 99, 221, 0.12));
 }
 
 .canvas-tiles-editor__number {

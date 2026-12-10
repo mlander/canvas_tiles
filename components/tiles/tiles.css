@@ -3,16 +3,7 @@
   grid-auto-rows: minmax(4rem, auto);
 }
 .canvas-tiles--gap-none { gap: 0; }
-.canvas-tiles--gap-small { gap: 0.5rem; }
-.canvas-tiles--gap-medium { gap: 1.5rem; }
-.canvas-tiles--gap-large { gap: 3rem; }
+.canvas-tiles--gap-small { gap: var(--canvas-tiles-gap-small, 0.5rem); }
+.canvas-tiles--gap-medium { gap: var(--canvas-tiles-gap-medium, 1.5rem); }
+.canvas-tiles--gap-large { gap: var(--canvas-tiles-gap-large, 3rem); }
 .canvas-tiles > * { min-width: 0; }
-
-/* On narrow screens the tiles follow each other in source order. */
-@media (max-width: 40rem) {
-  .canvas-tiles {
-    grid-template-areas: none !important;
-    grid-template-columns: minmax(0, 1fr) !important;
-  }
-  .canvas-tiles > * { grid-area: auto !important; }
-}

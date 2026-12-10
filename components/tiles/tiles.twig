@@ -1,26 +1,5 @@
-{#
-  The layout is a grid-template-areas value with rows separated by "|", for
-  example "t1 t1 t2 | t3 t4 t2". The component placed in position k of the
-  slot goes into area "t<k>". There is a single slot, so the number of tiles
-  is not limited. Components beyond the last area flow into extra rows.
-#}
-{% set cell_pattern = '(t[1-9][0-9]*|\\.)' %}
-{% set row_pattern = cell_pattern ~ '( ' ~ cell_pattern ~ ')*' %}
-{% set layout = areas matches '/^' ~ row_pattern ~ '( \\| ' ~ row_pattern ~ ')*$/' ? areas : 't1 t2' %}
-{% set rows = layout|split(' | ') %}
-{% set template = [] %}
-{% set numbers = [] %}
-{% for row in rows %}
-  {% set template = template|merge(['"' ~ row ~ '"']) %}
-  {% for token in row|split(' ') %}
-    {% if token != '.' and token|slice(1) not in numbers %}
-      {% set numbers = numbers|merge([token|slice(1)]) %}
-    {% endif %}
-  {% endfor %}
-{% endfor %}
-{% set columns = rows|first|split(' ')|length %}
-{% set scope = 'canvas-tiles--count-' ~ max(numbers) %}
-<div{{ attributes.addClass('canvas-tiles', 'canvas-tiles--gap-' ~ (gap|default('medium')), scope) }} style="grid-template-areas: {{ template|join(' ') }}; grid-template-columns: repeat({{ columns }}, minmax(0, 1fr));">
+{% set grid = canvas_tiles(areas) %}
+<div{{ attributes.addClass('canvas-tiles', 'canvas-tiles--gap-' ~ (gap|default('medium')), grid.class) }}>
   {% block tiles %}{% endblock %}
-  <style>{% for number in numbers %}.{{ scope }} > :nth-child({{ number }}) { grid-area: t{{ number }}; }{% endfor %}</style>
+  {{ grid.style }}
 </div>

@@ -14,7 +14,12 @@
  *
  * A tile is any component declared as one (see CanvasTilesHooks). The module
  * ships a plain Tile; a theme can add tiles with settings of their own, such
- * as a background or padding.
+ * as a background or padding. A grid is any component with a layout prop, so
+ * a theme can ship grids with settings of their own as well.
+ *
+ * The layout holds a default arrangement and, per breakpoint of the theme,
+ * what changes there. Tiles are only created and deleted in the default
+ * arrangement; a breakpoint moves the same tiles around.
  */
 (function () {
   'use strict';
@@ -65,6 +70,21 @@
     const filled = new Set();
     // Selection to show again after Canvas rebuilds the form.
     let restore = null;
+    // The breakpoint each grid shows, kept while Canvas rebuilds the form.
+    const tabs = new Map();
+
+    function settings() {
+      return (window.drupalSettings && window.drupalSettings.canvasTiles) || {};
+    }
+
+    /**
+     * The breakpoints at which a layout can change, in the order they apply.
+     *
+     * @return {Array<{name: string, label: string, mediaQuery: string, columns: ?number}>}
+     */
+    function breakpoints() {
+      return settings().breakpoints || [];
+    }
 
     /* ---- Canvas store access ------------------------------------------ */
 
@@ -104,8 +124,7 @@
      * @return {Object<string, {label: string, slot: string, default: boolean}>}
      */
     function tileTypes() {
-      const settings = window.drupalSettings && window.drupalSettings.canvasTiles;
-      const declared = (settings && settings.tiles) || {};
+      const declared = settings().tiles || {};
       if (Object.keys(declared).length) {
         return declared;
       }
@@ -116,6 +135,12 @@
 
     function typeOf(node) {
       return String(node.type).split('@')[0];
+    }
+
+    /** The layout prop of a grid and the units its column widths snap to. */
+    function gridInfo(node) {
+      const grids = settings().grids || {};
+      return grids[typeOf(node)] || { prop: 'areas', units: 12 };
     }
 
     function isTile(node) {
@@ -193,10 +218,12 @@
         return '';
       }
       const kids = node.slots[0].components;
+      const info = gridInfo(node);
       return JSON.stringify([
-        data.resolved.areas || '',
+        data.resolved[info.prop] || '',
         kids.map((kid) => (isEmptyTile(kid) ? '0' : '1')).join(''),
         kids.map((kid) => (isTile(kid) ? typeOf(kid) : '')),
+        info.units,
       ]);
     }
 
@@ -327,14 +354,9 @@
       });
     }
 
-    /** A change that keeps the layout and only repairs the child list. */
-    function keepLayout(model) {
-      const numbers = Model.tiles(model).map((t) => t.n);
-      const canonical = Model.canonical(model);
-      return {
-        model: canonical,
-        plan: { tiles: numbers.map((n) => ({ from: n, absorb: [] })), removed: [] },
-      };
+    /** A plan that keeps every tile of an arrangement as it is. */
+    function identity(model) {
+      return { tiles: Model.tiles(model).map((t) => ({ from: t.n, absorb: [] })), removed: [] };
     }
 
     /**
@@ -342,8 +364,8 @@
      *
      * @param {string} uuid
      *   The grid.
-     * @param {{model: Object, plan: Object}} change
-     *   The new layout and how its tiles follow from the old ones.
+     * @param {{layout: string, plan: Object}} change
+     *   The new layout string and how its tiles follow from the old ones.
      * @param {{like: ?number, retype: ?{numbers: number[], id: string}}} [opts]
      *   like: number of the tile that new tiles copy. retype: tiles to turn
      *   into another type.
@@ -379,13 +401,14 @@
         kids = retype(kids, opts.retype.numbers, opts.retype.id, ctx);
       }
       slot.components = kids;
-      const areas = Model.serialize(change.model);
-      models[uuid].resolved = Object.assign({}, models[uuid].resolved, { areas });
+      const prop = gridInfo(node).prop;
+      models[uuid].resolved = Object.assign({}, models[uuid].resolved);
+      models[uuid].resolved[prop] = change.layout;
       // Canvas keeps a copy of a plain value on the prop source, and builds
       // the settings form from that copy.
       const source = models[uuid].source;
-      if (source && source.areas) {
-        source.areas = Object.assign({}, source.areas, { value: areas });
+      if (source && source[prop]) {
+        source[prop] = Object.assign({}, source[prop], { value: change.layout });
       }
       api.store.dispatch({
         type: 'layoutModel/setLayoutModel',
@@ -421,11 +444,15 @@
       const parts = JSON.parse(snap);
       return h('div', { className: 'canvas-tiles-editor' },
         h('div', { className: 'canvas-tiles-editor__native' }, h(Original, inputProps)),
-        h(GridEditor, { api, uuid, value: parts[0], kids: parts[1], types: parts[2] })
+        h(GridEditor, {
+          api, uuid, value: parts[0], kids: parts[1], types: parts[2], units: parts[3],
+        })
       );
     }
 
     /* ---- Grid editor ---------------------------------------------------- */
+
+    const GAP = 4;
 
     function areaName(n) {
       return n ? 't' + n : '.';
@@ -433,6 +460,16 @@
 
     function areasOf(model) {
       return model.rows.map((row) => '"' + row.map(areaName).join(' ') + '"').join(' ');
+    }
+
+    /** A stable name for a tile or an empty cell of the diagram. */
+    function cellKey(t) {
+      return t.n ? 't' + t.n : 'e' + t.r0 + '-' + t.c0;
+    }
+
+    /** Grid lines from track a to track b, both counted from zero. */
+    function lines(a, b) {
+      return (a + 1) + ' / ' + (b + 2);
     }
 
     function Preset({ preset, pressed, onPick }) {
@@ -463,14 +500,41 @@
       };
     }
 
-    function GridEditor({ api, uuid, value, kids, types }) {
-      const model = Model.parse(value) || Model.parse(Model.DEFAULT);
+    function GridEditor({ api, uuid, value, kids, types, units }) {
+      const layout = Model.parseLayout(value) || Model.parseLayout(Model.DEFAULT);
+      const base = layout.base;
+      const total = Model.tiles(base).reduce((max, t) => Math.max(max, t.n), 0);
+
+      // The arrangement on show: the default one, or what a breakpoint does.
+      const points = breakpoints();
+      const [tab, setTabState] = React.useState(() => tabs.get(uuid) || '');
+      const point = points.find((p) => p.name === tab) || null;
+      const stored = point ? layout.overrides[point.name] : null;
+      const fallback = point && point.columns ? { kind: 'columns', columns: point.columns } : { kind: 'inherit' };
+      const override = point ? (stored || fallback) : null;
+      const custom = !!override && override.kind === 'custom';
+      const editable = !point || custom;
+      let model = base;
+      if (custom) {
+        model = override.model;
+      }
+      else if (override && override.kind === 'columns') {
+        model = Model.flow(total, override.columns);
+      }
+
+      // A column border being dragged shows its result before it is saved.
+      const [drag, setDrag] = React.useState(null);
+      const shown = (drag && Model.resizeColumn(model, drag.index, drag.delta, units)) || model;
+      const shares = Model.shares(shown);
+      const shareSum = shares.reduce((sum, w) => sum + w, 0);
+
       const tiles = Model.tiles(model);
+      const cells = editable ? tiles.concat(Model.emptyCells(model)) : tiles;
       const rowCount = model.rows.length;
       const colCount = model.rows[0].length;
-      const lastNumber = tiles.reduce((max, t) => Math.max(max, t.n), 0);
-      const missing = tiles.filter((t) => t.n > kids.length).length;
-      const extra = Math.max(0, kids.length - lastNumber);
+      const missing = point ? 0 : tiles.filter((t) => t.n > kids.length).length;
+      const extra = point ? 0 : Math.max(0, kids.length - total);
+      const loose = custom ? Model.unplaced(model, total) : [];
 
       const [sel, setSel] = React.useState(function () {
         const kept = restore && restore.uuid === uuid ? restore.rect : null;
@@ -479,19 +543,26 @@
       });
       const anchor = React.useRef(null);
       const dragging = React.useRef(false);
+      const diagramRef = React.useRef(null);
+      // The tile waiting for a partner to change places with.
+      const [swapFrom, setSwapFrom] = React.useState(0);
 
       // Drop a selection that no longer fits the grid (e.g. after undo).
-      const rect = sel && sel.r1 < rowCount && sel.c1 < colCount ? Model.expandRect(model, sel) : null;
-      const selected = rect ? tiles.filter((t) => inRect(t, rect)) : [];
+      const rect = editable && sel && sel.r1 < rowCount && sel.c1 < colCount ? Model.expandRect(model, sel) : null;
+      const selected = rect ? cells.filter((t) => inRect(t, rect)) : [];
+      const picked = selected.filter((t) => t.n);
 
       const modelRef = React.useRef(model);
       modelRef.current = model;
+      const layoutRef = React.useRef(layout);
+      layoutRef.current = layout;
 
       // A grid that was just placed has a layout but no tiles yet.
       React.useEffect(function () {
         if (kids.length === 0 && !filled.has(uuid)) {
           filled.add(uuid);
-          if (!write(uuid, keepLayout(modelRef.current))) {
+          const current = layoutRef.current;
+          if (!write(uuid, { layout: Model.serializeLayout(current), plan: identity(current.base) })) {
             filled.delete(uuid);
           }
         }
@@ -508,16 +579,88 @@
         };
       }, []);
 
+      const setTab = (name) => {
+        tabs.set(uuid, name);
+        setTabState(name);
+        setSel(null);
+        setSwapFrom(0);
+      };
+
+      /* -- Saving -- */
+
+      const save = (next, plan, nextSel, opts) => {
+        restore = nextSel ? { uuid, rect: nextSel } : null;
+        setSel(nextSel || null);
+        write(uuid, { layout: Model.serializeLayout(next), plan }, opts);
+      };
+
+      /** Sets or clears what the breakpoint on show does. */
+      const setOverride = (next, nextSel) => {
+        const overrides = Object.assign({}, layout.overrides);
+        if (next) {
+          overrides[point.name] = next;
+        }
+        else {
+          delete overrides[point.name];
+        }
+        save({ base, overrides }, identity(base), nextSel);
+      };
+
+      /**
+       * Applies a change to the arrangement on show.
+       *
+       * In the default arrangement tiles are created, merged and deleted,
+       * and every override follows. An override only moves existing tiles.
+       */
       const commit = (change, nextSel, opts) => {
         if (!change) {
           return;
         }
-        restore = nextSel ? { uuid, rect: nextSel } : null;
-        setSel(nextSel || null);
-        write(uuid, change, opts);
+        if (!point) {
+          save(Model.applyBase(layout, change), change.plan, nextSel, opts);
+          return;
+        }
+        const placed = Model.place(change, total);
+        if (placed) {
+          setOverride({ kind: 'custom', model: placed }, nextSel);
+        }
       };
 
-      const tileAt = (name) => tiles.find((t) => areaName(t.n) === name);
+      /** Saves the arrangement on show with the same tiles in the same places. */
+      const setModel = (next) => {
+        if (!next) {
+          return;
+        }
+        if (point) {
+          setOverride({ kind: 'custom', model: next }, rect);
+        }
+        else {
+          const plan = identity(next);
+          save(Model.applyBase(layout, { model: next, plan }), plan, rect);
+        }
+      };
+
+      const setMode = (kind) => {
+        if (kind === override.kind) {
+          return;
+        }
+        if (kind === 'inherit') {
+          // A breakpoint with a layout of its own needs to be told to stay
+          // with the default.
+          setOverride(point.columns ? { kind: 'inherit' } : null, null);
+        }
+        else if (kind === 'columns') {
+          setOverride({ kind: 'columns', columns: point.columns || 1 }, null);
+        }
+        else {
+          const start = override.kind === 'columns' ? Model.flow(total, override.columns) : base;
+          setOverride({ kind: 'custom', model: start }, null);
+        }
+      };
+
+      /* -- Selecting -- */
+
+      const cellAt = (name) => cells.find((t) => cellKey(t) === name);
       const extendTo = (t) => {
         if (anchor.current) {
           setSel(Model.expandRect(modelRef.current, union(anchor.current, t)));
@@ -543,6 +686,10 @@
         if (e.target.hasPointerCapture && e.target.hasPointerCapture(e.pointerId)) {
           e.target.releasePointerCapture(e.pointerId);
         }
+        if (swapFrom) {
+          swapWith(t);
+          return;
+        }
         pick(t, e);
         dragging.current = true;
       };
@@ -561,7 +708,7 @@
         }
         const el = document.elementFromPoint(e.clientX, e.clientY);
         const btn = el && el.closest ? el.closest('[data-tile]') : null;
-        const t = btn && tileAt(btn.getAttribute('data-tile'));
+        const t = btn && cellAt(btn.getAttribute('data-tile'));
         if (t) {
           extendTo(t);
         }
@@ -569,26 +716,97 @@
 
       // Keyboard activation fires click without pointerdown (detail === 0).
       const onTileClick = (t) => (e) => {
-        if (e.detail === 0) {
+        if (e.detail !== 0) {
+          return;
+        }
+        if (swapFrom) {
+          swapWith(t);
+        }
+        else {
           pick(t, e);
         }
       };
 
       const onKeyDown = (e) => {
-        if (e.key === 'Escape' && sel) {
+        if (e.key === 'Escape' && (sel || swapFrom)) {
           e.stopPropagation();
           setSel(null);
+          setSwapFrom(0);
         }
       };
+
+      /** Lets the waiting tile change places with the one picked next. */
+      const swapWith = (t) => {
+        const from = swapFrom;
+        setSwapFrom(0);
+        if (t.n && t.n !== from) {
+          commit(Model.swap(model, from, t.n), null);
+        }
+      };
+
+      /* -- Column widths -- */
+
+      const unitTotal = model.cols ? model.cols.reduce((sum, w) => sum + w, 0) : units;
+
+      const startResize = (index) => (e) => {
+        if (e.button !== undefined && e.button !== 0) {
+          return;
+        }
+        e.preventDefault();
+        e.stopPropagation();
+        const width = diagramRef.current.getBoundingClientRect().width || 1;
+        const startX = e.clientX;
+        let delta = 0;
+        const move = (ev) => {
+          delta = Math.round(((ev.clientX - startX) / width) * unitTotal);
+          setDrag({ index, delta });
+        };
+        const finish = (keep) => () => {
+          window.removeEventListener('pointermove', move);
+          window.removeEventListener('pointerup', done);
+          window.removeEventListener('pointercancel', cancel);
+          setDrag(null);
+          if (keep) {
+            setModel(Model.resizeColumn(model, index, delta, units));
+          }
+        };
+        const done = finish(true);
+        const cancel = finish(false);
+        window.addEventListener('pointermove', move);
+        window.addEventListener('pointerup', done);
+        window.addEventListener('pointercancel', cancel);
+      };
+
+      const nudge = (index) => (e) => {
+        const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+        if (step) {
+          e.preventDefault();
+          e.stopPropagation();
+          setModel(Model.resizeColumn(model, index, step, units));
+        }
+      };
+
+      /* -- What the buttons can do -- */
 
       const addRow = Model.addRow(model);
       const addCol = Model.addColumn(model);
       const addColTitle = addCol ? 'Add column' : 'Maximum of ' + Model.MAX_COLUMNS + ' columns';
 
-      const single = selected.length === 1 ? selected[0] : null;
+      const single = picked.length === 1 && selected.length === 1 ? picked[0] : null;
       const merged = rect ? Model.merge(model, rect) : null;
       const canMerge = !!merged && selected.length >= 2;
       const canSplit = !!single && Model.canSplit(model, single.n);
+      // Two selected tiles swap at once; one waits for the next tile picked.
+      const swapPair = picked.length === 2 && selected.length === 2;
+      const canSwap = swapPair || (!!single && tiles.length > 1);
+      const onSwap = () => {
+        if (swapPair) {
+          commit(Model.swap(model, picked[0].n, picked[1].n), rect);
+        }
+        else {
+          setSwapFrom(single.n);
+        }
+      };
 
       // The tile type applies to the selected tiles, or to all without a
       // selection.
@@ -596,15 +814,15 @@
       const all = components(storeState);
       const declared = tileTypes();
       const offered = offeredTypes(storeState);
-      const scope = (selected.length ? selected : tiles).map((t) => t.n).filter((n) => n <= kids.length);
+      const scope = (picked.length ? picked : tiles).map((t) => t.n).filter((n) => n <= kids.length);
       const scopeTypes = scope.map((n) => types[n - 1]).filter((id, i, list) => list.indexOf(id) === i);
       const currentType = scopeTypes.length === 1 && offered.indexOf(scopeTypes[0]) !== -1 ? scopeTypes[0] : '';
       let typeLabel = 'Type of all tiles';
-      if (selected.length === 1) {
-        typeLabel = 'Type of tile ' + selected[0].n;
+      if (picked.length === 1) {
+        typeLabel = 'Type of tile ' + picked[0].n;
       }
-      else if (selected.length > 1) {
-        typeLabel = 'Type of ' + selected.length + ' selected tiles';
+      else if (picked.length > 1) {
+        typeLabel = 'Type of ' + picked.length + ' selected tiles';
       }
       const typeId = 'canvas-tiles-type-' + uuid;
 
@@ -619,6 +837,8 @@
         }
       };
 
+      /* -- Rendering -- */
+
       const removeBtn = (kind, i, onClick) => h('button', {
         key: kind + i,
         type: 'button',
@@ -629,27 +849,164 @@
       }, '−');
 
       const repeat = (n) => 'repeat(' + n + ', 1fr)';
-      const range = (n) => Array.from({ length: n }, (_, i) => i);
+      const range = (n) => Array.from({ length: Math.max(0, n) }, (_, i) => i);
+      const tracks = shares.map((w) => 'minmax(0, ' + w + 'fr)').join(' ');
+      const button = (label, enabled, onClick, title) => h('button', {
+        type: 'button', className: 'canvas-tiles-editor__button', disabled: !enabled, onClick, title,
+      }, label);
 
       const notes = [];
+      const note = (key) => function () {
+        notes.push(h.apply(null, ['p', { key, className: 'canvas-tiles-editor__note' }].concat(Array.from(arguments))));
+      };
+      const link = (label, onClick) => h('button', {
+        type: 'button', className: 'canvas-tiles-editor__link', onClick,
+      }, label);
+
+      if (editable && shown.cols) {
+        note('widths')(
+          'Column widths: ' + shares.join(' · ') + '. ',
+          !drag && link('Make equal', () => setModel(Model.equalColumns(model)))
+        );
+      }
       if (missing && kids.length) {
-        notes.push(h('p', { key: 'missing', className: 'canvas-tiles-editor__note' },
+        note('missing')(
           missing === 1 ? '1 position has no tile. ' : missing + ' positions have no tile. ',
-          h('button', {
-            type: 'button',
-            className: 'canvas-tiles-editor__link',
-            onClick: () => commit(keepLayout(model), null),
-          }, missing === 1 ? 'Add the missing tile' : 'Add the missing tiles')
-        ));
+          link(missing === 1 ? 'Add the missing tile' : 'Add the missing tiles',
+            () => save(layout, identity(base), null))
+        );
       }
       if (extra) {
-        notes.push(h('p', { key: 'extra', className: 'canvas-tiles-editor__note' },
-          (extra === 1 ? '1 item has' : extra + ' items have')
-          + ' no position and follow below the grid. Add a row or a column to place them.'));
+        note('extra')((extra === 1 ? '1 item has' : extra + ' items have')
+          + ' no position and follow below the grid. Add a row or a column to place them.');
+      }
+      if (override && override.kind === 'inherit') {
+        note('inherit')('The default layout is used at this size.');
+      }
+      if (override && override.kind === 'columns') {
+        note('columns')('Tiles follow each other in order.');
+      }
+      if (loose.length) {
+        note('loose')(loose.length === 1
+          ? 'Tile ' + loose[0] + ' has no place here and goes into the first free cell.'
+          : 'Tiles ' + loose.join(', ') + ' have no place here and go into the first free cells, in order.');
+      }
+      if (swapFrom) {
+        note('swap')('Select the tile that changes places with tile ' + swapFrom + '. ',
+          link('Cancel', () => setSwapFrom(0)));
+      }
+      if (custom && Model.orderDiffers(model)) {
+        note('order')('The order on screen differs from the tile numbers. Screen readers and the Tab key'
+          + ' follow the tile numbers.');
       }
 
+      // Left edge of the border after each column, between the gaps.
+      let before = 0;
+      const borders = shares.slice(0, -1).map(function (w, i) {
+        before += w;
+        return 'calc((100% - ' + ((colCount - 1) * GAP) + 'px) * ' + (before / shareSum)
+          + ' + ' + (i * GAP + GAP / 2) + 'px)';
+      });
+
+      const tabBar = points.length > 0 && h('div', {
+        className: 'canvas-tiles-editor__tabs', role: 'tablist', 'aria-label': 'Screen size',
+      }, [{ name: '', label: 'Default' }].concat(points).map(function (p) {
+        const o = p.name ? (layout.overrides[p.name] || (p.columns ? { kind: 'columns' } : null)) : null;
+        const active = (point ? point.name : '') === p.name;
+        return h('button', {
+          key: p.name || 'default',
+          type: 'button',
+          role: 'tab',
+          'aria-selected': active ? 'true' : 'false',
+          className: 'canvas-tiles-editor__tab' + (active ? ' is-active' : '')
+            + (o && o.kind !== 'inherit' ? ' is-changed' : ''),
+          title: p.mediaQuery || 'Used where no other layout applies',
+          onClick: () => setTab(p.name),
+        }, p.label);
+      }));
+
+      const modes = point && h('div', {
+        className: 'canvas-tiles-editor__modes', role: 'group', 'aria-label': 'Layout at this size',
+      }, [['inherit', 'Same as default'], ['columns', 'Columns'], ['custom', 'Custom']].map((mode) => h('button', {
+        key: mode[0],
+        type: 'button',
+        className: 'canvas-tiles-editor__mode',
+        'aria-pressed': override.kind === mode[0] ? 'true' : 'false',
+        onClick: () => setMode(mode[0]),
+      }, mode[1])));
+
+      const stepper = override && override.kind === 'columns' && h('div', { className: 'canvas-tiles-editor__stepper' },
+        h('button', {
+          type: 'button', className: 'canvas-tiles-editor__button', 'aria-label': 'Fewer columns',
+          disabled: override.columns <= 1,
+          onClick: () => setOverride({ kind: 'columns', columns: override.columns - 1 }, null),
+        }, '−'),
+        h('span', { 'aria-live': 'polite' }, override.columns === 1 ? '1 column' : override.columns + ' columns'),
+        h('button', {
+          type: 'button', className: 'canvas-tiles-editor__button', 'aria-label': 'More columns',
+          disabled: override.columns >= Model.MAX_COLUMNS,
+          onClick: () => setOverride({ kind: 'columns', columns: override.columns + 1 }, null),
+        }, '+')
+      );
+
+      const diagram = h('div', {
+        ref: diagramRef,
+        className: 'canvas-tiles-editor__diagram' + (editable ? '' : ' is-fixed'),
+        style: { gridTemplateColumns: tracks, gridTemplateRows: repeat(rowCount) },
+        onPointerMove,
+        // Only the background (the gaps) clears; tile clicks bubble with a
+        // different target.
+        onClick: (e) => { if (e.target === e.currentTarget) { setSel(null); } },
+      },
+        cells.map((t) => {
+          const isSel = selected.indexOf(t) !== -1;
+          let state = '';
+          if (!t.n) {
+            state = ' is-empty';
+          }
+          else if (t.n > kids.length) {
+            state = ' is-missing';
+          }
+          else if (kids[t.n - 1] === '1') {
+            state = ' has-content';
+          }
+          return h('button', {
+            key: cellKey(t),
+            type: 'button',
+            'data-tile': cellKey(t),
+            disabled: !editable,
+            className: 'canvas-tiles-editor__tile' + (isSel ? ' is-selected' : '') + state,
+            'aria-pressed': isSel ? 'true' : 'false',
+            'aria-label': t.n ? 'Tile ' + t.n + (state === ' has-content' ? ', has content' : '') : 'Empty cell',
+            style: { gridRow: lines(t.r0, t.r1), gridColumn: lines(t.c0, t.c1) },
+            onPointerDown: onPointerDown(t),
+            onPointerEnter: onPointerEnter(t),
+            onClick: onTileClick(t),
+          }, t.n ? h('span', { className: 'canvas-tiles-editor__number' }, String(t.n)) : null);
+        }),
+        editable && borders.map((left, i) => h('div', {
+          key: 'resize' + i,
+          className: 'canvas-tiles-editor__resize' + (drag && drag.index === i ? ' is-active' : ''),
+          role: 'separator',
+          tabIndex: 0,
+          'aria-orientation': 'vertical',
+          'aria-label': 'Border between columns ' + (i + 1) + ' and ' + (i + 2),
+          'aria-valuenow': shares[i],
+          'aria-valuemin': 1,
+          'aria-valuemax': shares[i] + shares[i + 1] - 1,
+          title: 'Drag to resize the columns',
+          style: { left },
+          onPointerDown: startResize(i),
+          onKeyDown: nudge(i),
+        }))
+      );
+
       return h('div', { className: 'canvas-tiles-editor__grid-editor', onKeyDown },
-        h('div', { className: 'canvas-tiles-editor__presets', role: 'group', 'aria-label': 'Layout presets' },
+        tabBar,
+        point && h('p', { className: 'canvas-tiles-editor__query' }, point.mediaQuery),
+        modes,
+        stepper,
+        editable && h('div', { className: 'canvas-tiles-editor__presets', role: 'group', 'aria-label': 'Layout presets' },
           Model.PRESETS.map((p) => h(Preset, {
             key: p.label,
             preset: p,
@@ -658,42 +1015,16 @@
           }))
         ),
         h('div', { className: 'canvas-tiles-editor__frame' },
-          colCount > 1 && h('div', {
+          editable && colCount > 1 && h('div', {
             className: 'canvas-tiles-editor__rail canvas-tiles-editor__rail--cols',
-            style: { gridTemplateColumns: repeat(colCount) },
+            style: { gridTemplateColumns: tracks },
           }, range(colCount).map((c) => removeBtn('column', c, () => commit(Model.removeColumn(model, c), null)))),
-          rowCount > 1 && h('div', {
+          editable && rowCount > 1 && h('div', {
             className: 'canvas-tiles-editor__rail canvas-tiles-editor__rail--rows',
             style: { gridTemplateRows: repeat(rowCount) },
           }, range(rowCount).map((r) => removeBtn('row', r, () => commit(Model.removeRow(model, r), null)))),
-          h('div', {
-            className: 'canvas-tiles-editor__diagram',
-            style: {
-              gridTemplateAreas: areasOf(model),
-              gridTemplateColumns: repeat(colCount),
-              gridTemplateRows: repeat(rowCount),
-            },
-            onPointerMove,
-            // Only the background (the gaps) clears; tile clicks bubble with a
-            // different target.
-            onClick: (e) => { if (e.target === e.currentTarget) { setSel(null); } },
-          }, tiles.map((t) => {
-            const isSel = selected.indexOf(t) !== -1;
-            const state = t.n > kids.length ? ' is-missing' : (kids[t.n - 1] === '1' ? ' has-content' : '');
-            return h('button', {
-              key: t.n,
-              type: 'button',
-              'data-tile': areaName(t.n),
-              className: 'canvas-tiles-editor__tile' + (isSel ? ' is-selected' : '') + state,
-              'aria-pressed': isSel ? 'true' : 'false',
-              'aria-label': 'Tile ' + t.n + (state === ' has-content' ? ', has content' : ''),
-              style: { gridArea: areaName(t.n) },
-              onPointerDown: onPointerDown(t),
-              onPointerEnter: onPointerEnter(t),
-              onClick: onTileClick(t),
-            }, h('span', { className: 'canvas-tiles-editor__number' }, String(t.n)));
-          })),
-          h('button', {
+          diagram,
+          editable && h('button', {
             type: 'button',
             className: 'canvas-tiles-editor__add canvas-tiles-editor__add--column',
             'aria-label': 'Add column',
@@ -701,7 +1032,7 @@
             disabled: !addCol,
             onClick: () => commit(addCol, null),
           }, '+'),
-          h('button', {
+          editable && h('button', {
             type: 'button',
             className: 'canvas-tiles-editor__add canvas-tiles-editor__add--row',
             'aria-label': 'Add row',
@@ -709,31 +1040,23 @@
             onClick: () => commit(addRow, null),
           }, '+')
         ),
-        h('div', { className: 'canvas-tiles-editor__actions' },
-          h('button', {
-            type: 'button', className: 'canvas-tiles-editor__button',
-            disabled: !canMerge, onClick: () => commit(merged, rect),
-            title: canMerge ? 'Merge selected tiles' : 'Select two or more tiles to merge',
-          }, 'Merge'),
-          h('button', {
-            type: 'button', className: 'canvas-tiles-editor__button',
-            disabled: !canSplit, onClick: () => commit(Model.split(model, single.n), null, { like: single.n }),
-            title: canSplit ? 'Split into single tiles' : 'Select one merged tile to split',
-          }, 'Split'),
-          anySettings && h('button', {
-            type: 'button', className: 'canvas-tiles-editor__button',
-            disabled: !canOpen, onClick: openTile,
-            title: canOpen ? 'Open the settings of this tile' : 'Select one tile that has settings',
-          }, 'Tile settings'),
-          h('span', { className: 'canvas-tiles-editor__count' },
-            tiles.length === 1 ? '1 tile' : tiles.length + ' tiles')
+        editable && h('div', { className: 'canvas-tiles-editor__actions' },
+          button('Merge', canMerge, () => commit(merged, rect),
+            canMerge ? 'Merge the selection into one tile' : 'Select two or more cells to merge'),
+          button('Split', canSplit, () => commit(Model.split(model, single.n), null, { like: single.n }),
+            canSplit ? 'Split into single tiles' : 'Select one merged tile to split'),
+          button('Swap', canSwap, onSwap,
+            canSwap ? 'Let two tiles change places' : 'Select a tile to swap it with another'),
+          !point && anySettings && button('Tile settings', canOpen, openTile,
+            canOpen ? 'Open the settings of this tile' : 'Select one tile that has settings'),
+          h('span', { className: 'canvas-tiles-editor__count' }, total === 1 ? '1 tile' : total + ' tiles')
         ),
-        offered.length > 1 && scope.length > 0 && h('div', { className: 'canvas-tiles-editor__type' },
+        !point && offered.length > 1 && scope.length > 0 && h('div', { className: 'canvas-tiles-editor__type' },
           h('label', { htmlFor: typeId }, typeLabel),
           h('select', {
             id: typeId,
             value: currentType,
-            onChange: (e) => commit(keepLayout(model), rect, { retype: { numbers: scope, id: e.target.value } }),
+            onChange: (e) => save(layout, identity(base), rect, { retype: { numbers: scope, id: e.target.value } }),
           },
             currentType === '' && h('option', { value: '', disabled: true },
               scopeTypes.length > 1 ? 'Mixed' : 'None'),

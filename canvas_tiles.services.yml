@@ -1,0 +1,10 @@
+services:
+  canvas_tiles.breakpoints:
+    class: Drupal\canvas_tiles\Breakpoints
+    arguments: ['@theme_handler', '@?breakpoint.manager']
+  canvas_tiles.twig_extension:
+    class: Drupal\canvas_tiles\Twig\TilesExtension
+    arguments: ['@canvas_tiles.breakpoints']
+    tags:
+      - { name: twig.extension }
+  Drupal\canvas_tiles\Breakpoints: '@canvas_tiles.breakpoints'
