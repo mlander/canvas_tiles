@@ -144,12 +144,12 @@
      * The grids of a component: one per layout prop.
      *
      * @return {Array<{prop: string, slot: string, units: number, tile: ?string,
-     *   tiles: string[], columns: {min: number, max: number},
-     *   rows: {min: number, max: ?number}, column_width: {min: number}}>}
+     *   columns: {min: number, max: number}, rows: {min: number, max: ?number},
+     *   column_width: {min: number}}>}
      *   Per grid: its layout prop, the slot holding its tiles, the units its
-     *   column widths snap to, the tile type new tiles get, the tile types
-     *   allowed (all when empty), how many columns and rows its default
-     *   layout may have and how narrow a column may get, in units.
+     *   column widths snap to, the type of its tiles, how many columns and
+     *   rows its default layout may have and how narrow a column may get, in
+     *   units.
      */
     function gridsOf(node) {
       const declared = (settings().grids || {})[typeOf(node)];
@@ -162,7 +162,6 @@
         slot: '',
         units: 12,
         tile: null,
-        tiles: [],
         columns: { min: 1, max: 6 },
         rows: { min: 1, max: null },
         column_width: { min: 2 },
@@ -215,49 +214,31 @@
       return (query && query.data) || {};
     }
 
-    /**
-     * Tile types the editor can create in a grid.
-     *
-     * These are declared as a tile, offered by Canvas and, when the grid
-     * names the tiles it allows, among those.
-     */
-    function offeredTypes(state, info) {
+    /** Tile types the editor can create: declared as a tile and offered by Canvas. */
+    function offeredTypes(state) {
       const all = components(state);
-      const allowed = info.tiles.length ? info.tiles.concat(info.tile || []) : null;
-      return Object.keys(tileTypes()).filter((id) => all[id] && (!allowed || allowed.indexOf(id) !== -1));
+      return Object.keys(tileTypes()).filter((id) => all[id]);
     }
 
     function hasSettings(component) {
       return !!component && Object.keys(component.propSources || {}).length > 0;
     }
 
-    /** The tile type of a new grid: its own, else the one of the site. */
+    /**
+     * The type of the tiles the editor creates in a grid.
+     *
+     * The layout prop names it; editors do not choose. Without a name it is
+     * the tile declared as the default of the site, else the plain Tile.
+     */
     function defaultType(state, info) {
       const types = tileTypes();
-      const ids = offeredTypes(state, info);
+      const ids = offeredTypes(state);
       if (info.tile && ids.indexOf(info.tile) !== -1) {
         return info.tile;
       }
       return ids.find((id) => id !== BUILT_IN && types[id].default)
         || (ids.indexOf(BUILT_IN) !== -1 ? BUILT_IN : ids[0])
         || null;
-    }
-
-    /** The type new tiles of a grid get: its most used one, or the default. */
-    function preferredType(kids, state, info) {
-      const offered = offeredTypes(state, info);
-      const counts = {};
-      let best = null;
-      kids.forEach(function (kid) {
-        const id = typeOf(kid);
-        if (isTile(kid) && offered.indexOf(id) !== -1) {
-          counts[id] = (counts[id] || 0) + 1;
-          if (!best || counts[id] > counts[best]) {
-            best = id;
-          }
-        }
-      });
-      return best || defaultType(state, info);
     }
 
     /** What the editor needs to know about one grid, as a comparable string. */
@@ -384,26 +365,6 @@
       return next.concat(spare);
     }
 
-    /**
-     * Turns the tiles with the given numbers into tiles of another type.
-     *
-     * The content stays; the settings start from the defaults of the new type.
-     */
-    function retype(kids, numbers, id, ctx) {
-      return kids.map(function (kid, i) {
-        if (numbers.indexOf(i + 1) === -1 || typeOf(kid) === id) {
-          return kid;
-        }
-        const tile = newTile(id, ctx);
-        const content = isTile(kid) ? contentOf(kid) : [kid];
-        if (isTile(kid)) {
-          delete ctx.models[kid.uuid];
-        }
-        content.forEach((item) => tileSlot(tile).components.push(item));
-        return tile;
-      });
-    }
-
     function stateKey(uuid, value, ids) {
       return uuid + '\n' + value + '\n' + ids.join(',');
     }
@@ -422,10 +383,9 @@
      *   The layout prop of the grid.
      * @param {{layout: string, plan: Object}} change
      *   The new layout string and how its tiles follow from the old ones.
-     * @param {{like: ?number, retype: ?{numbers: number[], id: string}, quiet: ?boolean}} [opts]
-     *   like: number of the tile that new tiles copy. retype: tiles to turn
-     *   into another type. quiet: the settings form is only rebuilt when it
-     *   is the form of this grid.
+     * @param {{like: ?number, quiet: ?boolean}} [opts]
+     *   like: number of the tile that new tiles copy. quiet: the settings
+     *   form is only rebuilt when it is the form of this grid.
      *
      * @return {boolean}
      *   FALSE when Canvas did not offer what is needed.
@@ -446,7 +406,7 @@
         return false;
       }
       const slot = gridSlot(node, info);
-      const ctx = { all, models, type: preferredType(slot.components, state, info), like: null };
+      const ctx = { all, models, type: defaultType(state, info), like: null };
       if (!ctx.type) {
         return false;
       }
@@ -454,10 +414,7 @@
       if (like && isTile(like) && all[typeOf(like)]) {
         ctx.like = like;
       }
-      let kids = applyPlan(slot.components, change.plan, ctx);
-      if (opts && opts.retype && all[opts.retype.id]) {
-        kids = retype(kids, opts.retype.numbers, opts.retype.id, ctx);
-      }
+      const kids = applyPlan(slot.components, change.plan, ctx);
       slot.components = kids;
       models[uuid].resolved = Object.assign({}, models[uuid].resolved);
       models[uuid].resolved[prop] = change.layout;
@@ -1293,26 +1250,8 @@
         }
       };
 
-      // The tile type applies to the selected tiles, or to all without a
-      // selection.
-      const storeState = api.store.getState();
-      const all = components(storeState);
-      const declared = tileTypes();
-      const offered = offeredTypes(storeState, info);
-      const scope = (picked.length ? picked : tiles).map((t) => t.n).filter((n) => n <= kids.length);
-      const scopeTypes = scope.map((n) => types[n - 1]).filter((id, i, list) => list.indexOf(id) === i);
-      const currentType = scopeTypes.length === 1 && offered.indexOf(scopeTypes[0]) !== -1 ? scopeTypes[0] : '';
-      let typeLabel = 'Type of all tiles';
-      if (picked.length === 1) {
-        typeLabel = 'Type of tile ' + picked[0].n;
-      }
-      else if (picked.length > 1) {
-        typeLabel = 'Type of ' + picked.length + ' selected tiles';
-      }
-      const typeId = 'canvas-tiles-type-' + uuid + '-' + prop;
-
       // Tiles with settings of their own open in the Canvas settings panel.
-      const anySettings = offered.some((id) => hasSettings(all[id]));
+      const all = components(api.store.getState());
       const opens = (t) => !!t && !!t.n && t.n <= kids.length && hasSettings(all[types[t.n - 1]]);
       const open = (t) => {
         if (opens(t) && kidIds[t.n - 1]) {
@@ -1655,18 +1594,6 @@
           hint && h('p', { className: 'canvas-tiles-editor__hint', 'aria-live': 'polite' }, hint)
         ),
         outline && h('style', null, outline),
-        !point && offered.length > 1 && scope.length > 0 && h('div', { className: 'canvas-tiles-editor__type' },
-          h('label', { htmlFor: typeId }, typeLabel),
-          h('select', {
-            id: typeId,
-            value: currentType,
-            onChange: (e) => save(layout, identity(base), rect, { retype: { numbers: scope, id: e.target.value } }),
-          },
-            currentType === '' && h('option', { value: '', disabled: true },
-              scopeTypes.length > 1 ? 'Mixed' : 'None'),
-            offered.map((id) => h('option', { key: id, value: id }, declared[id].label))
-          )
-        ),
         notes
       );
     }

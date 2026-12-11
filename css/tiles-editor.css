@@ -192,8 +192,8 @@
 /* Frame: remove rails above/left, add buttons right/below the diagram. */
 .canvas-tiles-editor__frame {
   display: grid;
-  grid-template-columns: 24px minmax(0, 1fr) 24px;
-  grid-template-rows: 24px auto 24px;
+  grid-template-columns: 18px minmax(0, 1fr) 18px;
+  grid-template-rows: 18px auto 18px;
   gap: 4px;
   max-width: 100%;
 }
@@ -348,12 +348,11 @@
   border-style: dashed;
 }
 
-/* Add / remove controls: a small circle, so they do not read as tiles. The
-   button itself fills its cell to stay easy to hit. */
+/* Add / remove controls: a bar as long as the row or column it adds or takes
+   away. Thin, fully rounded and without a border, so it does not read as a
+   tile. */
 .canvas-tiles-editor__add,
 .canvas-tiles-editor__remove {
-  position: relative;
-  isolation: isolate;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -363,81 +362,46 @@
   font-size: var(--font-size-2, 14px);
   font-weight: 500;
   line-height: 1;
-  color: var(--gray-11, #666);
-  background: none;
   border: 0;
+  border-radius: 999px;
   cursor: pointer;
-  transition: color 120ms;
+  transition: color 120ms, background-color 120ms;
 }
 
-.canvas-tiles-editor__add::before,
-.canvas-tiles-editor__remove::before {
-  content: "";
-  position: absolute;
-  z-index: -1;
-  top: 50%;
-  left: 50%;
-  box-sizing: border-box;
-  width: 18px;
-  height: 18px;
-  transform: translate(-50%, -50%);
-  background: var(--color-panel-solid, #fff);
-  border: 1px solid var(--gray-a8, rgba(0, 0, 0, 0.4));
-  border-radius: 50%;
-  transition: background-color 120ms, border-color 120ms;
+.canvas-tiles-editor__remove {
+  color: var(--gray-11, #666);
+  background: var(--gray-a4, rgba(128, 128, 128, 0.18));
 }
 
 .canvas-tiles-editor__remove:hover,
-.canvas-tiles-editor__remove:focus-visible,
+.canvas-tiles-editor__remove:focus-visible {
+  color: #fff;
+  background: var(--red-9, #e5484d);
+}
+
+.canvas-tiles-editor__add {
+  color: var(--accent-11, #3a5bc7);
+  background: var(--accent-a3, rgba(62, 99, 221, 0.12));
+}
+
 .canvas-tiles-editor__add:hover:not(:disabled),
 .canvas-tiles-editor__add:focus-visible {
   color: #fff;
-}
-
-.canvas-tiles-editor__remove:hover::before,
-.canvas-tiles-editor__remove:focus-visible::before {
-  background: var(--red-9, #e5484d);
-  border-color: var(--red-9, #e5484d);
-}
-
-.canvas-tiles-editor__add:hover:not(:disabled)::before,
-.canvas-tiles-editor__add:focus-visible::before {
   background: var(--accent-9, #3e63dd);
-  border-color: var(--accent-9, #3e63dd);
 }
 
 .canvas-tiles-editor__add:disabled {
-  opacity: 0.4;
+  opacity: 0.45;
   cursor: not-allowed;
-}
-
-.canvas-tiles-editor__add:disabled::before {
-  border-style: dashed;
-}
-
-/* The outline of the shared focus style would box in the whole cell. */
-.canvas-tiles-editor .canvas-tiles-editor__add:focus-visible,
-.canvas-tiles-editor .canvas-tiles-editor__remove:focus-visible {
-  outline: 0;
-}
-
-.canvas-tiles-editor__add:focus-visible::before,
-.canvas-tiles-editor__remove:focus-visible::before {
-  outline: 2px solid var(--accent-9, #3e63dd);
-  outline-offset: 2px;
+  color: var(--gray-11, #666);
+  background: var(--gray-a3, rgba(128, 128, 128, 0.12));
 }
 
 /* Fingers need more room than a pointer. */
 @media (pointer: coarse) {
   .canvas-tiles-editor__frame {
-    grid-template-columns: 32px minmax(0, 1fr) 32px;
-    grid-template-rows: 32px auto 32px;
-  }
-
-  .canvas-tiles-editor__add::before,
-  .canvas-tiles-editor__remove::before {
-    width: 24px;
-    height: 24px;
+    grid-template-columns: 28px minmax(0, 1fr) 28px;
+    grid-template-rows: 28px auto 28px;
   }
 }
 
@@ -491,25 +455,6 @@
   cursor: not-allowed;
 }
 
-.canvas-tiles-editor__type {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2, 8px);
-  font-size: var(--font-size-1, 12px);
-  color: var(--gray-11, #666);
-}
-
-.canvas-tiles-editor__type select {
-  flex: 1;
-  min-width: 0;
-  padding: var(--space-1, 4px) var(--space-2, 8px);
-  font: inherit;
-  color: var(--gray-12, #202020);
-  background: var(--color-surface, #fff);
-  border: 1px solid var(--gray-a7, rgba(0, 0, 0, 0.2));
-  border-radius: var(--radius-2, 4px);
-}
-
 .canvas-tiles-editor__count {
   margin: 0;
   font-size: var(--font-size-1, 12px);
@@ -551,9 +496,7 @@
   .canvas-tiles-editor__preset,
   .canvas-tiles-editor__tile,
   .canvas-tiles-editor__add,
-  .canvas-tiles-editor__add::before,
   .canvas-tiles-editor__remove,
-  .canvas-tiles-editor__remove::before,
   .canvas-tiles-editor__toggle::before,
   .canvas-tiles-editor__button {
     transition: none;

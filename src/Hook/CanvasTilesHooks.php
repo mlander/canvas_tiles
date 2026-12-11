@@ -98,10 +98,10 @@ final class CanvasTilesHooks {
    *         # The slot that holds the tiles. Without it the layout props take
    *         # the slots in order.
    *         slot: tiles
-   *         # The component new tiles are made of.
+   *         # The component the tiles of this grid are made of. Editors do
+   *         # not choose it. Without it: the tile declared as the default,
+   *         # else the plain Tile of this module.
    *         tile: 'mytheme:panel'
-   *         # The tile components editors can pick from; all when left out.
-   *         tiles: ['mytheme:panel', 'canvas_tiles:tile']
    *         # Column widths snap to this many units; 12 when left out.
    *         units: 12
    *         # The narrowest a column can be made, in units; a sixth of the
@@ -121,8 +121,7 @@ final class CanvasTilesHooks {
    *     # Optional. The slot that holds the tile content; the first slot when
    *     # left out.
    *     slot: content
-   *     # Optional. New grids start with this component as their tiles, unless
-   *     # the grid names a tile itself.
+   *     # Optional. Grids that name no tile are made of this component.
    *     default: true
    * @endcode
    *
@@ -178,7 +177,7 @@ final class CanvasTilesHooks {
    * @param int $position
    *   How many layout props of the component come before this one.
    *
-   * @return array{prop: string, slot: string, units: int, tile: string|null, tiles: list<string>, columns: array{min: int, max: int}, rows: array{min: int, max: int|null}, column_width: array{min: int}}
+   * @return array{prop: string, slot: string, units: int, tile: string|null, columns: array{min: int, max: int}, rows: array{min: int, max: int|null}, column_width: array{min: int}}
    *   The settings, complete and within bounds.
    */
   private function gridSettings(string $prop, array $config, array $slots, int $position): array {
@@ -200,10 +199,6 @@ final class CanvasTilesHooks {
       'slot' => \in_array($slot, $slots, TRUE) ? $slot : ($slots[$position] ?? $slots[0]),
       'units' => $units,
       'tile' => \is_string($tile) && $tile !== '' ? SingleDirectoryComponent::convertMachineNameToId($tile) : NULL,
-      'tiles' => \array_values(\array_map(
-        SingleDirectoryComponent::convertMachineNameToId(...),
-        \array_filter((array) ($config['tiles'] ?? []), '\is_string'),
-      )),
       'columns' => [
         'min' => $min_columns,
         'max' => \min($most_columns, $number($config['columns']['max'] ?? NULL, $min_columns, 12) ?? 12),
