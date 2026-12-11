@@ -9,6 +9,6 @@ services:
       - { name: twig.extension }
   canvas_tiles.presets:
     class: Drupal\canvas_tiles\Presets
-    arguments: ['@config.factory', '@uuid']
+    arguments: ['@config.factory', '@uuid', '@lock']
   Drupal\canvas_tiles\Breakpoints: '@canvas_tiles.breakpoints'
   Drupal\canvas_tiles\Presets: '@canvas_tiles.presets'

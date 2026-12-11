@@ -11,7 +11,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 
 /**
- * Tests how a Tiles layout prop is recognised.
+ * Tests how a Tiles layout prop is recognized.
  */
 #[CoversClass(LayoutType::class)]
 #[Group('canvas_tiles')]

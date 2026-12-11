@@ -122,6 +122,11 @@
   cursor: pointer;
 }
 
+.canvas-tiles-editor__saved-name[aria-pressed="true"] {
+  font-weight: 500;
+  color: var(--accent-11, #3a5bc7);
+}
+
 .canvas-tiles-editor__saved-delete {
   flex: none;
   width: 24px;

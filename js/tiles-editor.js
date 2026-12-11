@@ -6,9 +6,10 @@
  * data-canvas-tiles-areas attribute get a grid editor; every other input
  * renders unchanged.
  *
- * A Tiles grid has one slot. The component in position k of that slot is tile
- * k. An edit therefore changes two things together: the layout string of the
- * grid and its list of child tiles. Both are written in one update of the
+ * Each layout prop of a component controls one grid, and one slot of the
+ * component holds the tiles of that grid. The component in position k of that
+ * slot is tile k. An edit therefore changes two things together: the layout
+ * string of the grid and its list of child tiles. Both are written in one update of the
  * Canvas store, which Canvas publishes on drupalSettings.canvas for
  * extensions. One update means one preview refresh and one undo step.
  *
@@ -32,6 +33,8 @@
   const GIVE_UP_MS = 60000;
   const RESELECT_MS = 50;
   const PREVIEW_MS = 400;
+  // How often the grid is looked for in a preview that does not hold it yet.
+  const LOOKUPS = 10;
 
   function ready() {
     return window.React && window.Redux && window.Drupal
@@ -474,22 +477,6 @@
     }
 
     /**
-     * Per tile of the new list: the number it had in the old list, or null.
-     *
-     * A component that takes the position of one that is gone continues it.
-     */
-    function fromsOf(oldIds, newIds) {
-      const numbers = new Map(oldIds.map((id, i) => [id, i + 1]));
-      const kept = new Set(newIds.filter((id) => numbers.has(id)));
-      return newIds.map(function (id, i) {
-        if (numbers.has(id)) {
-          return numbers.get(id);
-        }
-        return i < oldIds.length && !kept.has(oldIds[i]) ? i + 1 : null;
-      });
-    }
-
-    /**
      * The layout a grid needs after a change made outside the grid editor.
      *
      * @param {string} key
@@ -522,7 +509,7 @@
       if (!gone && !fresh) {
         return null;
       }
-      const followed = Model.follow(parsed, fromsOf(old.ids, grid.ids));
+      const followed = Model.follow(parsed, Model.fromsOf(old.ids, grid.ids));
       return followed ? Model.serializeLayout(followed) : null;
     }
 
@@ -706,13 +693,17 @@
       return (a + 1) + ' / ' + (b + 2);
     }
 
-    function Preset({ preset, pressed, onPick }) {
+    function Preset({ preset, pressed, onPick, picture }) {
       const model = Model.parse(preset.areas);
+      // Next to a button with the name of the preset the picture is only a
+      // picture: one stop for the keyboard and one name for a screen reader.
       return h('button', {
         type: 'button',
         className: 'canvas-tiles-editor__preset',
-        'aria-label': preset.label,
-        'aria-pressed': pressed,
+        'aria-label': picture ? undefined : preset.label,
+        'aria-hidden': picture ? 'true' : undefined,
+        tabIndex: picture ? -1 : undefined,
+        'aria-pressed': picture ? undefined : pressed,
         title: preset.label,
         onClick: () => onPick(preset.areas),
         style: {
@@ -770,7 +761,8 @@
         }))
         .then((response) => response.json().catch(() => ({})).then(function (data) {
           if (!response.ok || !Array.isArray(data.presets)) {
-            throw new Error(data.message || 'The preset could not be saved.');
+            throw new Error(data.message
+              || (method === 'DELETE' ? 'The preset could not be deleted.' : 'The preset could not be saved.'));
           }
           savedPresets = data.presets;
         }));
@@ -899,8 +891,9 @@
      *   The grid component.
      * @param {string} slot
      *   The slot holding its tiles.
-     * @param {{el: ?Element}} cache
-     *   The element found last time, looked up again once it is gone.
+     * @param {{el: ?Element, doc: ?Document, misses: number}} cache
+     *   The element found last time, the preview it was looked for in and how
+     *   often it was not found there.
      *
      * @return {?string}
      *   The name of the breakpoint, '' for the default layout, or null when
@@ -911,8 +904,15 @@
       if (!doc) {
         return null;
       }
-      if (!cache.el || !cache.el.isConnected || cache.el.ownerDocument !== doc) {
-        cache.el = previewContainer(doc, uuid, slot);
+      // The element is looked up again once it is gone. A lookup that found
+      // nothing is tried again only a few times per preview document, so a
+      // page without the grid is not walked over and over.
+      const found = cache.el && cache.el.isConnected && cache.el.ownerDocument === doc;
+      if (!found) {
+        cache.misses = cache.doc === doc ? cache.misses : 0;
+        cache.doc = doc;
+        cache.el = cache.misses < LOOKUPS ? previewContainer(doc, uuid, slot) : null;
+        cache.misses += cache.el ? 0 : 1;
       }
       if (!cache.el || !cache.el.getClientRects().length) {
         return null;
@@ -947,18 +947,18 @@
       const points = offers('breakpoints') ? breakpoints() : [];
       const [tab, setTabState] = React.useState(() => tabs.get(name) || '');
       const point = points.find((p) => p.name === tab) || null;
-      const stored = point ? layout.overrides[point.name] : null;
       // In place of the arrangement the tiles can follow each other at every
       // width, in as many columns as fit. A breakpoint that comes with a
       // number of columns then has nothing to correct.
       const always = layout.overrides[Model.ALWAYS];
       const flowing = !!always && always.kind === 'auto';
-      const fallback = point && point.columns && !flowing
-        ? { kind: 'columns', columns: point.columns }
-        : { kind: 'inherit' };
+      // What a breakpoint does: what is stored for it, else the number of
+      // columns it comes with, else nothing.
+      const overrideAt = (p) => layout.overrides[p.name]
+        || (p.columns && !flowing ? { kind: 'columns', columns: p.columns } : null);
       let override = null;
       if (point) {
-        override = stored || fallback;
+        override = overrideAt(point) || { kind: 'inherit' };
       }
       else if (flowing) {
         override = always;
@@ -1014,6 +1014,7 @@
       const [presetStep, setPresetStep] = React.useState(null);
       const [presetName, setPresetName] = React.useState('');
       const [presetError, setPresetError] = React.useState('');
+      const presetsToggle = React.useRef(null);
 
       // The tiles of this grid on the page, to link the diagram to the preview.
       const gridNode = findNode(present(api.store.getState()).layout, uuid);
@@ -1056,7 +1057,7 @@
         if (!points.length || !slotName) {
           return undefined;
         }
-        const cache = { el: null };
+        const cache = { el: null, doc: null, misses: 0 };
         const check = () => setLive(previewPoint(uuid, slotName, cache));
         check();
         const id = setInterval(check, PREVIEW_MS);
@@ -1109,16 +1110,17 @@
       };
 
       /** Sets or clears what the breakpoint on show does. */
-      const setOverride = (next, nextSel) => {
-        const overrides = Object.assign({}, layout.overrides);
+      const setOverrideAt = (key, next, nextSel) => {
+        const overrides = Object.assign(Object.create(null), layout.overrides);
         if (next) {
-          overrides[point.name] = next;
+          overrides[key] = next;
         }
         else {
-          delete overrides[point.name];
+          delete overrides[key];
         }
         save({ base, overrides }, identity(base), nextSel);
       };
+      const setOverride = (next, nextSel) => setOverrideAt(point.name, next, nextSel);
 
       /**
        * Applies a change to the arrangement on show.
@@ -1155,16 +1157,7 @@
       };
 
       /** Lets the tiles follow each other at every width, or arranges them. */
-      const setAlways = (next) => {
-        const overrides = Object.assign({}, layout.overrides);
-        if (next) {
-          overrides[Model.ALWAYS] = next;
-        }
-        else {
-          delete overrides[Model.ALWAYS];
-        }
-        save({ base, overrides }, identity(base), null);
-      };
+      const setAlways = (next) => setOverrideAt(Model.ALWAYS, next, null);
 
       /** Adds a tile at the end, or takes the last one away. */
       const changeTiles = (delta) => {
@@ -1283,7 +1276,10 @@
        */
       const onTileKeyDown = (t) => (e) => {
         const step = {
-          ArrowLeft: [t.r0, t.c0 - 1], ArrowRight: [t.r0, t.c1 + 1], ArrowUp: [t.r0 - 1, t.c0], ArrowDown: [t.r1 + 1, t.c0],
+          ArrowLeft: [t.r0, t.c0 - 1],
+          ArrowRight: [t.r0, t.c1 + 1],
+          ArrowUp: [t.r0 - 1, t.c0],
+          ArrowDown: [t.r1 + 1, t.c0],
         }[e.key];
         if (!step || swapFrom) {
           return;
@@ -1333,8 +1329,11 @@
         const startX = e.clientX;
         let delta = 0;
         const move = (ev) => {
-          delta = Math.round(((ev.clientX - startX) / width) * unitTotal);
-          setDrag({ index, delta });
+          const next = Math.round(((ev.clientX - startX) / width) * unitTotal);
+          if (next !== delta) {
+            delta = next;
+            setDrag({ index, delta });
+          }
         };
         const finish = (keep) => () => {
           window.removeEventListener('pointermove', move);
@@ -1462,6 +1461,13 @@
         setPresetStep(null);
         setPresetName('');
         setPresetError('');
+        // The form or the deleted preset had the focus; hand it to a control
+        // that stays.
+        setTimeout(function () {
+          if (presetsToggle.current) {
+            presetsToggle.current.focus();
+          }
+        }, 0);
       };
       const sendStep = (method, path, body) => {
         setPresetStep(Object.assign({}, presetStep, { busy: true }));
@@ -1515,6 +1521,8 @@
       // A column is a share of the width, as wide as its content, or fixed.
       const columnKinds = Model.kinds(shown);
       const kindWords = { fit: 'content', small: 'narrow', medium: 'medium', large: 'wide' };
+      const kindLabels = { fit: 'as wide as its content' };
+      ['small', 'medium', 'large'].forEach((size) => { kindLabels[size] = 'fixed, ' + kindWords[size]; });
       const column = Math.min(columnPick, colCount - 1);
       const columnControls = editable && colCount > 1 && (offers('column_widths') || columnKinds.some(Boolean))
         && h('div', { className: 'canvas-tiles-editor__controls' },
@@ -1535,11 +1543,9 @@
           value: columnKinds[column] || '',
           onChange: (e) => setModel(Model.setColumnKind(model, column, e.target.value, units)),
         },
-          h('option', { value: '' }, 'a share of the width'),
-          h('option', { value: 'fit' }, 'as wide as its content'),
-          h('option', { value: 'small' }, 'fixed, narrow'),
-          h('option', { value: 'medium' }, 'fixed, medium'),
-          h('option', { value: 'large' }, 'fixed, wide')
+          [h('option', { key: 'share', value: '' }, 'a share of the width')].concat(
+            Model.COLUMN_KINDS.map((kind) => h('option', { key: kind, value: kind }, kindLabels[kind]))
+          )
         )
       );
       const notes = [];
@@ -1618,7 +1624,7 @@
             : 'Let this tile change places with another'));
         }
         if (!point && canOpen) {
-          actions.push(button('Tile settings', openTile, 'Open the settings of this tile'));
+          actions.push(button('Open tile', openTile, 'Show the settings of this tile'));
         }
         if (!selected.length) {
           if (cells.length <= 1) {
@@ -1633,7 +1639,7 @@
         else if (!actions.length) {
           hint = picked.length || !offers('merge')
             ? 'Nothing to change here.'
-            : 'Drag across cells to merge them into a tile.';
+            : 'An empty cell. Drag across it and its neighbours to merge them into a tile.';
         }
       }
 
@@ -1648,10 +1654,7 @@
       const tabBar = points.length > 0 && h('div', {
         className: 'canvas-tiles-editor__tabs', role: 'tablist', 'aria-label': 'Screen size',
       }, [{ name: '', label: 'Default' }].concat(points).map(function (p) {
-        let o = flowing ? always : null;
-        if (p.name) {
-          o = layout.overrides[p.name] || (p.columns && !flowing ? { kind: 'columns', columns: p.columns } : null);
-        }
+        const o = p.name ? overrideAt(p) : (flowing ? always : null);
         const active = (point ? point.name : '') === p.name;
         // What the breakpoint does, in a word or two after its name.
         let does = '';
@@ -1659,13 +1662,13 @@
           does = plural(o.columns, 'column') + (o.reversed ? ', reversed' : '');
         }
         else if (o && o.kind === 'custom') {
-          does = 'own layout';
+          does = 'layout of its own';
         }
         else if (o && o.kind === 'auto') {
-          does = 'as many as fit';
+          does = 'as many columns as fit';
         }
         else if (o && o.kind === 'swipe') {
-          does = 'swipe row';
+          does = 'row to swipe through';
         }
         return h('button', {
           key: p.name || 'default',
@@ -1714,7 +1717,7 @@
         value: chosen,
         onChange: (e) => onChange(e.target.value),
       }, options.map((option) => h('option', { key: option[0], value: option[0] }, option[1])));
-      const sizes = [['small', 'narrow'], ['medium', 'medium'], ['large', 'wide']];
+      const sizes = ['small', 'medium', 'large'].map((size) => [size, kindWords[size]]);
       const fitControls = (size, onChange) => h('div', { className: 'canvas-tiles-editor__controls' },
         h('span', null, 'Each column at least'),
         menu('Least width of a column', size, sizes, onChange)
@@ -1834,6 +1837,7 @@
         hasPresets && h('button', {
           type: 'button',
           className: 'canvas-tiles-editor__toggle',
+          ref: presetsToggle,
           'aria-expanded': showPresets ? 'true' : 'false',
           onClick: togglePresets,
         }, 'Presets'),
@@ -1851,9 +1855,12 @@
           className: 'canvas-tiles-editor__saved', 'aria-label': 'Saved presets',
         },
           savedHere.map((p) => h('li', { key: p.id, className: 'canvas-tiles-editor__saved-item' },
-            h(Preset, { preset: p, pressed: isCurrent(p), onPick: () => applyPreset(p) }),
+            h(Preset, { preset: p, pressed: isCurrent(p), onPick: () => applyPreset(p), picture: true }),
             h('button', {
-              type: 'button', className: 'canvas-tiles-editor__saved-name', onClick: () => applyPreset(p),
+              type: 'button',
+              className: 'canvas-tiles-editor__saved-name',
+              'aria-pressed': isCurrent(p) ? 'true' : 'false',
+              onClick: () => applyPreset(p),
             }, p.label),
             canSave && h('button', {
               type: 'button',
@@ -1873,7 +1880,7 @@
           h('input', {
             type: 'text',
             value: presetName,
-            maxLength: 60,
+            maxLength: settings().presetNameLength || 60,
             autoFocus: true,
             placeholder: 'Name of the preset',
             'aria-label': 'Name of the preset',
@@ -1929,7 +1936,8 @@
         // quieter controls follow.
         editable && h('div', { className: 'canvas-tiles-editor__actions' },
           actions,
-          hint && h('p', { className: 'canvas-tiles-editor__hint', 'aria-live': 'polite' }, hint)
+          // Always there, so a screen reader announces the hint when it changes.
+          h('p', { className: 'canvas-tiles-editor__hint', 'aria-live': 'polite' }, hint || null)
         ),
         pictured && columnControls,
         notes,

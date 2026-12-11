@@ -8,7 +8,7 @@ use Drupal\canvas\Plugin\Canvas\ComponentSource\SingleDirectoryComponent;
 use Drupal\canvas\PropExpressions\StructuredData\FieldTypePropExpression;
 use Drupal\canvas\PropShape\CandidateStorablePropShape;
 use Drupal\canvas_tiles\Breakpoints;
-use Drupal\canvas_tiles\Layout;
+use Drupal\canvas_tiles\GridSettings;
 use Drupal\canvas_tiles\LayoutType;
 use Drupal\canvas_tiles\Presets;
 use Drupal\Core\Hook\Attribute\Hook;
@@ -19,23 +19,6 @@ use Drupal\Core\Theme\ComponentPluginManager;
  * Wires the Tiles layout prop to its grid editor in the Canvas UI.
  */
 final class CanvasTilesHooks {
-
-  /**
-   * The parts of the grid editor a layout prop can leave out.
-   */
-  private const EDITOR_PARTS = [
-    'presets',
-    'save_presets',
-    'breakpoints',
-    'fit',
-    'swipe',
-    'reversed',
-    'own_layout',
-    'resize',
-    'column_widths',
-    'merge',
-    'swap',
-  ];
 
   public function __construct(
     private readonly ComponentPluginManager $componentPluginManager,
@@ -53,7 +36,7 @@ final class CanvasTilesHooks {
    *
    * A layout prop that carries grid settings reaches this hook as its own
    * shape, settings included, without the reference to the type. It is
-   * recognised by the pattern of the type.
+   * recognized by the pattern of the type.
    */
   #[Hook('canvas_storable_prop_shape_alter')]
   public function storablePropShapeAlter(CandidateStorablePropShape $storable_prop_shape): void {
@@ -119,7 +102,8 @@ final class CanvasTilesHooks {
    *       examples: ['t1 t2 t3']
    *       x-canvas-tiles:
    *         # The slot that holds the tiles. Without it the layout props take
-   *         # the slots in order.
+   *         # the slots nobody named, in order. Each grid needs a slot of its
+   *         # own; a prop left without one is not a grid.
    *         slot: tiles
    *         # The component the tiles of this grid are made of. Editors do
    *         # not choose it. Without it: the tile declared as the default,
@@ -187,12 +171,18 @@ final class CanvasTilesHooks {
         continue;
       }
       $component_id = SingleDirectoryComponent::convertMachineNameToId($plugin_id);
-      $taken = 0;
+      $layout_props = [];
       foreach ($definition['props']['properties'] ?? [] as $prop_name => $prop) {
         if (\is_array($prop) && LayoutType::matches($prop)) {
-          $grids[$component_id][] = $this->gridSettings((string) $prop_name, LayoutType::settings($prop), $slots, $taken);
-          $taken++;
+          $layout_props[(string) $prop_name] = LayoutType::settings($prop);
         }
+      }
+      foreach (GridSettings::forComponent($layout_props, $slots) as $grid) {
+        // The editor knows components by the ID Canvas gives them.
+        if ($grid['tile'] !== NULL) {
+          $grid['tile'] = SingleDirectoryComponent::convertMachineNameToId($grid['tile']);
+        }
+        $grids[$component_id][] = $grid;
       }
       if (!empty($config['tile'])) {
         $slot = $config['slot'] ?? NULL;
@@ -210,69 +200,7 @@ final class CanvasTilesHooks {
     // Layouts saved from the editor, and whether this person may save more.
     $settings['canvasTiles']['presets'] = $this->presets->all();
     $settings['canvasTiles']['canSavePresets'] = $this->currentUser->hasPermission('save canvas tiles presets');
-  }
-
-  /**
-   * Reads the settings of one grid of a component.
-   *
-   * @param string $prop
-   *   The name of the layout prop.
-   * @param array $config
-   *   The settings the layout prop carries.
-   * @param list<string> $slots
-   *   The slot names of the component.
-   * @param int $position
-   *   How many layout props of the component come before this one.
-   *
-   * @return array{prop: string, slot: string, units: int, tile: string|null, columns: array{min: int, max: int}, rows: array{min: int, max: int|null}, column_width: array{min: int}, presets: list<array{label: string, layout: string}>|null, editor: array<string, bool>}
-   *   The settings, complete and within bounds.
-   */
-  private function gridSettings(string $prop, array $config, array $slots, int $position): array {
-    $slot = $config['slot'] ?? NULL;
-    $units = $config['units'] ?? NULL;
-    $tile = $config['tile'] ?? NULL;
-    $number = static fn (mixed $value, int $low, int $high): ?int => \is_int($value) && $value >= $low && $value <= $high ? $value : NULL;
-    $units = $number($units, 2, 24) ?? 12;
-    $min_columns = $number($config['columns']['min'] ?? NULL, 1, \min(12, $units)) ?? 1;
-    $min_rows = $number($config['rows']['min'] ?? NULL, 1, 1000) ?? 1;
-    // The fewest columns the grid may have must still fit at the least width.
-    $widest_least = \intdiv($units, $min_columns);
-    $least = $number($config['column_width']['min'] ?? NULL, 1, $widest_least)
-      ?? \max(1, \min($widest_least, \intdiv($units, 6)));
-    // Presets of its own replace the built-in ones; invalid ones are left out.
-    $presets = NULL;
-    if (\is_array($config['presets'] ?? NULL)) {
-      $presets = [];
-      foreach ($config['presets'] as $preset) {
-        $label = \is_array($preset) ? ($preset['label'] ?? NULL) : NULL;
-        $layout = \is_array($preset) && \is_string($preset['layout'] ?? NULL) ? Layout::parse($preset['layout']) : NULL;
-        if (\is_string($label) && $label !== '' && $layout !== NULL) {
-          $presets[] = ['label' => $label, 'layout' => $layout->normalized()];
-        }
-      }
-    }
-    // No more columns than fit at the least width.
-    $most_columns = \min(12, \intdiv($units, $least));
-    return [
-      'prop' => $prop,
-      'slot' => \in_array($slot, $slots, TRUE) ? $slot : ($slots[$position] ?? $slots[0]),
-      'units' => $units,
-      'tile' => \is_string($tile) && $tile !== '' ? SingleDirectoryComponent::convertMachineNameToId($tile) : NULL,
-      'columns' => [
-        'min' => $min_columns,
-        'max' => \min($most_columns, $number($config['columns']['max'] ?? NULL, $min_columns, 12) ?? 12),
-      ],
-      'rows' => [
-        'min' => $min_rows,
-        'max' => $number($config['rows']['max'] ?? NULL, $min_rows, 1000),
-      ],
-      'column_width' => ['min' => $least],
-      'presets' => $presets,
-      'editor' => \array_combine(self::EDITOR_PARTS, \array_map(
-        static fn (string $part): bool => ($config['editor'][$part] ?? TRUE) !== FALSE,
-        self::EDITOR_PARTS,
-      )),
-    ];
+    $settings['canvasTiles']['presetNameLength'] = Presets::NAME_LENGTH;
   }
 
 }

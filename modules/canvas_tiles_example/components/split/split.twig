@@ -2,13 +2,13 @@
 {% set aside_grid = canvas_tiles(aside_layout) %}
 <div{{ attributes.addClass('tiles-split') }}>
   <div class="tiles-split__main {{ main_grid.container }}">
-    <div class="canvas-tiles tiles-split__grid {{ main_grid.class }}"{% if main_grid.swipes %} tabindex="0"{% endif %}>
+    <div{{ main_grid.attributes.addClass('canvas-tiles', 'tiles-split__grid') }}>
       {% block main %}{% endblock %}
       {{ main_grid.style }}
     </div>
   </div>
   <div class="tiles-split__aside {{ aside_grid.container }}">
-    <div class="canvas-tiles tiles-split__grid {{ aside_grid.class }}"{% if aside_grid.swipes %} tabindex="0"{% endif %}>
+    <div{{ aside_grid.attributes.addClass('canvas-tiles', 'tiles-split__grid') }}>
       {% block aside %}{% endblock %}
       {{ aside_grid.style }}
     </div>

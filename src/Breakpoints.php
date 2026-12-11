@@ -47,14 +47,18 @@ final class Breakpoints {
         $list = [];
         foreach ($group as $id => $breakpoint) {
           $segments = explode('.', (string) $id);
-          $name = preg_replace('/[^a-z0-9_]/', '_', strtolower((string) end($segments)));
+          $name = (string) preg_replace('/[^a-z0-9_]/', '_', strtolower((string) end($segments)));
+          // A name in a layout starts with a letter.
+          if (!preg_match('/^[a-z]/', $name)) {
+            $name = 'at_' . $name;
+          }
           $definition = $breakpoint->getPluginDefinition();
           $columns = is_array($definition) ? ($definition['canvas_tiles']['columns'] ?? NULL) : NULL;
           $list[] = [
             'name' => (string) $name,
             'label' => (string) $breakpoint->getLabel(),
             'mediaQuery' => (string) $breakpoint->getMediaQuery(),
-            'columns' => is_int($columns) && $columns >= 1 && $columns <= 12 ? $columns : NULL,
+            'columns' => is_int($columns) && $columns >= 1 && $columns <= Layout::MAX_COLUMNS ? $columns : NULL,
             'measure' => Layout::widthCondition((string) $breakpoint->getMediaQuery()) === NULL ? 'window' : 'grid',
           ];
         }

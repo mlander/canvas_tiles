@@ -1,0 +1,202 @@
+[
+  {
+    "input": "t1 t2",
+    "normalized": "t1 t2"
+  },
+  {
+    "input": "t1 t2 | t3 t4",
+    "normalized": "t1 t2 | t3 t4"
+  },
+  {
+    "input": "  t1   t2|t3  t4  ",
+    "normalized": "t1 t2 | t3 t4"
+  },
+  {
+    "input": "t1 t2\n@small: 2",
+    "normalized": "t1 t2 @small: 2"
+  },
+  {
+    "input": "t1 . | t2 t3",
+    "normalized": "t1 . | t2 t3"
+  },
+  {
+    "input": "t1 t1 t2 | t3 t4 t2 / 6 3 3",
+    "normalized": "t1 t1 t2 | t3 t4 t2 / 6 3 3"
+  },
+  {
+    "input": "t1 t2 / 6 6",
+    "normalized": "t1 t2"
+  },
+  {
+    "input": "t1 t2 t3 / 1 1 1",
+    "normalized": "t1 t2 t3"
+  },
+  {
+    "input": "t1 t2 / 6:small 6",
+    "normalized": "t1 t2 / 6:small 6"
+  },
+  {
+    "input": "t1 t2 t3 / 3:medium 6 3:fit",
+    "normalized": "t1 t2 t3 / 3:medium 6 3:fit"
+  },
+  {
+    "input": "t1 t2 @small: 2",
+    "normalized": "t1 t2 @small: 2"
+  },
+  {
+    "input": "t1 t2 @small:   2",
+    "normalized": "t1 t2 @small: 2"
+  },
+  {
+    "input": "t1 t2 @small: 12 reversed",
+    "normalized": "t1 t2 @small: 12 reversed"
+  },
+  {
+    "input": "t1 t2 @small: 1 reversed",
+    "normalized": "t1 t2 @small: 1 reversed"
+  },
+  {
+    "input": "t1 t2 @small: auto small @medium: auto medium @large: auto large",
+    "normalized": "t1 t2 @small: auto small @medium: auto medium @large: auto large"
+  },
+  {
+    "input": "t1 t2 @small: swipe",
+    "normalized": "t1 t2 @small: swipe"
+  },
+  {
+    "input": "t1 t2 @small: inherit",
+    "normalized": "t1 t2 @small: inherit"
+  },
+  {
+    "input": "t1 t2 @small: t2 t1",
+    "normalized": "t1 t2 @small: t2 t1"
+  },
+  {
+    "input": "t1 t2 @small: t2 t1 / 4:large 8",
+    "normalized": "t1 t2 @small: t2 t1 / 4:large 8"
+  },
+  {
+    "input": "t1 t2 @default: auto medium",
+    "normalized": "t1 t2 @default: auto medium"
+  },
+  {
+    "input": "t1 t2 @default: 2",
+    "normalized": "t1 t2"
+  },
+  {
+    "input": "t1 t2 @default: swipe",
+    "normalized": "t1 t2"
+  },
+  {
+    "input": "t1 t2 @default: inherit",
+    "normalized": "t1 t2"
+  },
+  {
+    "input": "t1 t2 @default: t2 t1",
+    "normalized": "t1 t2"
+  },
+  {
+    "input": "t1 t2 @small: 13",
+    "normalized": "t1 t2"
+  },
+  {
+    "input": "t1 t2 @small: 0",
+    "normalized": "t1 t2"
+  },
+  {
+    "input": "t1 t2 @small: 007",
+    "normalized": "t1 t2"
+  },
+  {
+    "input": "t1 t2 @small: auto huge",
+    "normalized": "t1 t2"
+  },
+  {
+    "input": "t1 t2 @small: 13 @medium: 3",
+    "normalized": "t1 t2 @medium: 3"
+  },
+  {
+    "input": "t1 t2 @Small: 1",
+    "normalized": "t1 t2"
+  },
+  {
+    "input": "t1 t2 @sm-all: 1",
+    "normalized": "t1 t2"
+  },
+  {
+    "input": "t1 t2 @small: 1 @medium: 2 @small: 3",
+    "normalized": "t1 t2 @small: 3 @medium: 2"
+  },
+  {
+    "input": "t1 t2 @a_1: 2 @b2: swipe @c: auto large",
+    "normalized": "t1 t2 @a_1: 2 @b2: swipe @c: auto large"
+  },
+  {
+    "input": "t1 t2 |",
+    "normalized": null
+  },
+  {
+    "input": "t1 t2 | t2 t1",
+    "normalized": null
+  },
+  {
+    "input": "t10000",
+    "normalized": null
+  },
+  {
+    "input": "t1 t2 / 10000 1",
+    "normalized": null
+  },
+  {
+    "input": "t1 t2 / 01 6",
+    "normalized": null
+  },
+  {
+    "input": "t1 t2 t3 t4 t5 t6 t7 t8 t9 t10 t11 t12",
+    "normalized": "t1 t2 t3 t4 t5 t6 t7 t8 t9 t10 t11 t12"
+  },
+  {
+    "input": "t1 t2 t3 t4 t5 t6 t7 t8 t9 t10 t11 t12 t13",
+    "normalized": null
+  },
+  {
+    "input": "t1 t2 | t3",
+    "normalized": null
+  },
+  {
+    "input": "t1 t2 / 1",
+    "normalized": null
+  },
+  {
+    "input": "t1 t2 / 1 2 3",
+    "normalized": null
+  },
+  {
+    "input": ". .",
+    "normalized": null
+  },
+  {
+    "input": "",
+    "normalized": null
+  },
+  {
+    "input": "   ",
+    "normalized": null
+  },
+  {
+    "input": "t1 t2 @b: 1 @2: 2",
+    "normalized": "t1 t2 @b: 1"
+  },
+  {
+    "input": "t1 t2 @small: 1 @__proto__: 2",
+    "normalized": "t1 t2 @small: 1"
+  },
+  {
+    "input": "t1 t2 @constructor: 2 @small: 1",
+    "normalized": "t1 t2 @constructor: 2 @small: 1"
+  },
+  {
+    "input": "t1 t2 @_x: 2",
+    "normalized": "t1 t2"
+  }
+]

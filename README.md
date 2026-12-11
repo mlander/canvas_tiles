@@ -83,13 +83,13 @@ libraryOverrides:
     - core/components.canvas_tiles--tiles
 ```
 
-In the template, `canvas_tiles()` turns the layout into a class and a style
-element:
+In the template, `canvas_tiles()` turns the layout into the attributes of the
+grid element and a style element:
 
 ```twig
 {% set grid = canvas_tiles(layout) %}
 <div{{ attributes.addClass(grid.container) }}>
-  <div class="canvas-tiles {{ grid.class }}"{% if grid.swipes %} tabindex="0"{% endif %}>
+  <div{{ grid.attributes.addClass('canvas-tiles') }}>
     {% block tiles %}{% endblock %}
     {{ grid.style }}
   </div>
@@ -99,8 +99,13 @@ element:
 - `grid.container` goes on an element that is as wide as the grid. Breakpoints
   that only ask for a width are measured on that element, not on the window, so
   a grid in a narrow column responds to the column.
-- `grid.swipes` is true when the layout shows a row to swipe through at some
-  width. The grid then needs `tabindex="0"` so the keyboard can scroll it.
+- `grid.attributes` holds the class the generated rules apply to. When the
+  layout shows a row to swipe through at some width, the grid scrolls
+  sideways, so the attributes also make it reachable with the keyboard
+  (`tabindex="0"`) and give it a role and a name. This is one more stop for
+  the Tab key, also at widths where the grid does not scroll.
+- `grid.class` and `grid.swipes` give the class and the swipe flag on their
+  own, for a template that builds the grid element by hand.
 
 ### Settings on the layout prop
 
@@ -159,7 +164,7 @@ own can use the same ones.
 | `canvas-tiles--row-gap-none`, `-small`, `-medium`, `-large` | A row gap of its own. |
 | `canvas-tiles--rows-equal` | All rows as tall as the tallest. |
 | `canvas-tiles--rows-small`, `-medium`, `-large` | A least row height. |
-| `canvas-tiles--rows-square`, `-4-3`, `-16-9` | A tile of one cell has this shape, unless its content is taller. |
+| `canvas-tiles--rows-square`, `-4-3`, `-16-9` | A tile of one cell has this shape, unless its content is taller. This holds for columns of equal width and the default swipe width; rows are sized from the average column. |
 | `canvas-tiles--align-center`, `-bottom` | Where content sits in a tile. |
 
 ## Breakpoints
@@ -213,13 +218,22 @@ t1 t1 t2 | t3 t4 t2 / 6 3:fit 3 @medium: 2 @small: 1 reversed
 - **Column widths** may follow after ` / `, one whole number per column. A
   number may carry `:fit` (as wide as its content) or `:small`, `:medium`,
   `:large` (a fixed width).
-- **A part per breakpoint** may follow: ` @<name>: ` and then one of
+- **A part per breakpoint** may follow: ` @<name>: ` (the name in lower case
+  letters, digits and `_`, starting with a letter) and then one of
   - another arrangement,
-  - a number of columns, optionally followed by ` reversed`,
+  - a number of columns from 1 to 12, optionally followed by ` reversed`,
   - `auto small`, `auto medium` or `auto large`: as many columns as fit,
   - `swipe`: one row to swipe through,
   - `inherit`: the default layout.
 - `@default: auto medium` lets the tiles follow each other at every width.
+  Under the name `default` only `auto` means something.
+- Tile numbers and column widths go up to 9999, and a layout is at most 4000
+  characters long. A part that cannot be read is dropped; a layout whose rows
+  cannot be read is shown as two by two.
+
+`reversed` changes the order on screen only. Screen readers and the Tab key
+still follow the tile numbers, so use it for tiles without links or buttons, or
+where either order reads well.
 
 ## Saved presets
 
@@ -235,8 +249,8 @@ the site. Saving one on a live site changes configuration there.
   wraps the input component Canvas uses.
 - An edit changes the layout string and the list of tiles together, in one
   update of the Canvas store, which Canvas publishes for extensions.
-- Canvas recognises a prop type only when a prop is exactly that type. A layout
-  prop with settings is therefore recognised by the pattern of the type.
+- Canvas recognizes a prop type only when a prop is exactly that type. A layout
+  prop with settings is therefore recognized by the pattern of the type.
 
 These rest on parts of Canvas that are not a public API yet and may change.
 

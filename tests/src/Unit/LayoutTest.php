@@ -18,6 +18,12 @@ use PHPUnit\Framework\Attributes\Group;
 final class LayoutTest extends UnitTestCase {
 
   /**
+   * The CSS of the base arrangement "t1 t2" under the scope "g".
+   */
+  private const BASE = '.g{grid-template-areas:"t1 t2";grid-template-columns:repeat(2,minmax(0,1fr));--canvas-tiles-cols:2}'
+    . '.g>:nth-child(1){grid-area:t1}.g>:nth-child(2){grid-area:t2}';
+
+  /**
    * The built-in breakpoint list.
    *
    * @return list<array{name: string, mediaQuery: string, columns: int|null}>
@@ -306,6 +312,133 @@ final class LayoutTest extends UnitTestCase {
       . 'grid-auto-flow:row;grid-auto-columns:auto;overflow-x:visible;scroll-snap-type:none}'
       . '.g>:nth-child(n){grid-area:auto;scroll-snap-align:none}}';
     $this->assertSame($expected, $layout->toCss('g', $breakpoints));
+  }
+
+  /**
+   * Tests that the cases shared with the JavaScript model read the same.
+   *
+   * The same file is read by tests/js/tiles-model.test.js.
+   */
+  #[DataProvider('sharedFixtureProvider')]
+  public function testSharedFixtures(string $input, ?string $normalized): void {
+    $this->assertSame($normalized, Layout::parse($input)?->normalized());
+  }
+
+  /**
+   * Provides the cases of tests/fixtures/layouts.json.
+   *
+   * @return array<string, array{string, string|null}>
+   *   Input and normalized output, or NULL when the input is invalid.
+   */
+  public static function sharedFixtureProvider(): array {
+    $json = file_get_contents(__DIR__ . '/../../fixtures/layouts.json');
+    $cases = json_decode((string) $json, TRUE, 512, JSON_THROW_ON_ERROR);
+    $data = [];
+    foreach ($cases as $i => $case) {
+      $data[$i . ': ' . json_encode($case['input'])] = [$case['input'], $case['normalized']];
+    }
+    return $data;
+  }
+
+  /**
+   * Tests that a string over the length limit is not read.
+   */
+  public function testTooLongLayoutIsNull(): void {
+    $long = 't1 t2 @small: 2' . str_repeat(' ', Layout::MAX_LENGTH);
+    $this->assertGreaterThan(Layout::MAX_LENGTH, strlen($long));
+    $this->assertNull(Layout::parse($long));
+    $this->assertNotNull(Layout::parse('t1 t2 @small: 2'));
+    // The limit itself is still read.
+    $edge = 't1 t2' . str_repeat(' ', Layout::MAX_LENGTH - 5);
+    $this->assertSame(Layout::MAX_LENGTH, strlen($edge));
+    $this->assertNotNull(Layout::parse($edge));
+  }
+
+  /**
+   * Tests that a columns breakpoint after an auto one resets the ratio.
+   */
+  public function testColumnsAfterAutoResetsAspectRatio(): void {
+    $breakpoints = [
+      ['name' => 'medium', 'mediaQuery' => '(max-width: 60rem)', 'columns' => NULL],
+      ['name' => 'small', 'mediaQuery' => '(max-width: 40rem)', 'columns' => NULL],
+    ];
+    $layout = Layout::parse('t1 t2 @medium: auto small @small: 1');
+    $this->assertNotNull($layout);
+    $expected = 'BASE'
+      . '@container canvas-tiles (max-width: 60rem){.g{grid-template-areas:none;'
+      . 'grid-template-columns:repeat(auto-fit,minmax(min(100%,var(--canvas-tiles-fit-small,12rem)),1fr));'
+      . '--canvas-tiles-cols:initial}'
+      . '.g>:nth-child(n){grid-area:auto;aspect-ratio:var(--canvas-tiles-ratio,auto)}}'
+      . '@container canvas-tiles (max-width: 40rem){.g{grid-template-areas:none;'
+      . 'grid-template-columns:repeat(1,minmax(0,1fr));--canvas-tiles-cols:1}'
+      . '.g>:nth-child(n){grid-area:auto;aspect-ratio:auto}}';
+    $this->assertSame(str_replace('BASE', self::BASE, $expected), $layout->toCss('g', $breakpoints));
+  }
+
+  /**
+   * Tests that an arrangement after a swipe breakpoint undoes the swipe.
+   */
+  public function testArrangementAfterSwipeResetsSwipe(): void {
+    $breakpoints = [
+      ['name' => 'medium', 'mediaQuery' => '(max-width: 60rem)', 'columns' => NULL],
+      ['name' => 'small', 'mediaQuery' => '(max-width: 40rem)', 'columns' => NULL],
+    ];
+    $layout = Layout::parse('t1 t2 @medium: swipe @small: t2 t1');
+    $this->assertNotNull($layout);
+    $this->assertTrue($layout->swipes());
+    $expected = self::BASE
+      . '@container canvas-tiles (max-width: 60rem){.g{grid-template-areas:none;grid-template-columns:none;'
+      . 'grid-auto-flow:column;grid-auto-columns:var(--canvas-tiles-swipe-width,80%);overflow-x:auto;'
+      . 'scroll-snap-type:x mandatory;overscroll-behavior-x:contain;--canvas-tiles-cols:1.25}'
+      . '.g>:nth-child(n){grid-area:auto;scroll-snap-align:start}}'
+      . '@container canvas-tiles (max-width: 40rem){.g{grid-template-areas:"t2 t1";'
+      . 'grid-template-columns:repeat(2,minmax(0,1fr));--canvas-tiles-cols:2;'
+      . 'grid-auto-flow:row;grid-auto-columns:auto;overflow-x:visible;scroll-snap-type:none}'
+      . '.g>:nth-child(n){grid-area:auto;scroll-snap-align:none}'
+      . '.g>:nth-child(1){grid-area:t1}.g>:nth-child(2){grid-area:t2}}';
+    $this->assertSame($expected, $layout->toCss('g', $breakpoints));
+  }
+
+  /**
+   * Tests auto columns at every width together with a named breakpoint.
+   */
+  public function testDefaultAutoWithNamedBreakpoint(): void {
+    $layout = Layout::parse('t1 t2 @default: auto small @small: 2');
+    $this->assertNotNull($layout);
+    $this->assertSame('t1 t2 @default: auto small @small: 2', $layout->normalized());
+    $expected = '.g{grid-template-areas:none;'
+      . 'grid-template-columns:repeat(auto-fit,minmax(min(100%,var(--canvas-tiles-fit-small,12rem)),1fr));'
+      . '--canvas-tiles-cols:initial}'
+      . '.g>*{aspect-ratio:var(--canvas-tiles-ratio,auto)}'
+      . '@container canvas-tiles (max-width: 40rem){.g{grid-template-areas:none;'
+      . 'grid-template-columns:repeat(2,minmax(0,1fr));--canvas-tiles-cols:2}'
+      . '.g>:nth-child(n){grid-area:auto;aspect-ratio:auto}}';
+    $this->assertSame($expected, $layout->toCss('g', self::small()));
+  }
+
+  /**
+   * Tests that a breakpoint named default is skipped.
+   */
+  public function testBreakpointNamedDefaultIsSkipped(): void {
+    $breakpoints = [
+      ['name' => 'default', 'mediaQuery' => '(max-width: 60rem)', 'columns' => 3],
+      ['name' => 'small', 'mediaQuery' => '(max-width: 40rem)', 'columns' => NULL],
+    ];
+    $layout = Layout::parse('t1 t2');
+    $this->assertNotNull($layout);
+    $this->assertSame(self::BASE, $layout->toCss('g', $breakpoints));
+  }
+
+  /**
+   * Tests which layouts swipe.
+   */
+  public function testSwipes(): void {
+    $this->assertTrue(Layout::parse('t1 t2 @small: swipe')?->swipes());
+    $this->assertTrue(Layout::parse('t1 t2 @small: 1 @medium: swipe')?->swipes());
+    $this->assertFalse(Layout::parse('t1 t2 @small: 1')?->swipes());
+    $this->assertFalse(Layout::parse('t1 t2')?->swipes());
+    // An override that is dropped does not count.
+    $this->assertFalse(Layout::parse('t1 t2 @default: swipe')?->swipes());
   }
 
 }

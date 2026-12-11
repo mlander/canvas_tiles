@@ -1,6 +1,8 @@
 'use strict';
 // Plain Node test script: node tests/js/tiles-model.test.js
 const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
 const M = require('../../js/tiles-model.js');
 
 let count = 0;
@@ -504,7 +506,7 @@ test('applyBase keeps overrides in step with the default arrangement', () => {
   // An override left without any tile is dropped.
   const one = M.parseLayout('t1 t2 @small: t2');
   const gone = M.applyBase(one, M.removeColumn(one.base, 1));
-  assert.deepStrictEqual(gone.overrides, {});
+  assert.deepStrictEqual(Object.keys(gone.overrides), []);
 });
 
 test('place turns a change of an override back into tile numbers', () => {
@@ -579,6 +581,57 @@ test('follow gives a tile dropped in by hand a place', () => {
   );
   // A component that replaces another in the same position takes its cells.
   assert.strictEqual(M.serializeLayout(M.follow(full, [1, 2, 3])), 't1 t2 | t3 t3 @small: t3 | t1 | t2');
+});
+
+test('parseLayout and serializeLayout agree with the shared fixtures', () => {
+  const cases = JSON.parse(fs.readFileSync(path.join(__dirname, '../fixtures/layouts.json'), 'utf8'));
+  assert.ok(cases.length >= 25);
+  for (const c of cases) {
+    const layout = M.parseLayout(c.input);
+    const actual = layout === null ? null : M.serializeLayout(layout);
+    assert.strictEqual(actual, c.normalized, JSON.stringify(c.input));
+  }
+});
+
+test('parseLayout refuses a string longer than the limit', () => {
+  const long = 't1 t2 @small: 2' + ' '.repeat(M.MAX_LENGTH);
+  assert.ok(long.length > M.MAX_LENGTH);
+  assert.strictEqual(M.parseLayout(long), null);
+  assert.notStrictEqual(M.parseLayout('t1 t2 @small: 2'), null);
+});
+
+test('fromsOf keeps tiles, hands a gone tile to a new child in its place', () => {
+  assert.deepStrictEqual(M.fromsOf(['a', 'b', 'c'], ['a', 'c']), [1, 3]);
+  // Delete b and add x at the end.
+  assert.deepStrictEqual(M.fromsOf(['a', 'b', 'c'], ['a', 'c', 'x']), [1, 3, null]);
+  // Replace b by x in place.
+  assert.deepStrictEqual(M.fromsOf(['a', 'b', 'c'], ['a', 'x', 'c']), [1, 2, 3]);
+  // Two new children after one deletion: c moved up into b's position, so
+  // neither new child sits where a gone tile stood.
+  assert.deepStrictEqual(M.fromsOf(['a', 'b', 'c'], ['a', 'c', 'x', 'y']), [1, 3, null, null]);
+  // Two gone tiles, two new children in their positions: both continue.
+  assert.deepStrictEqual(M.fromsOf(['a', 'b', 'c'], ['a', 'x', 'y']), [1, 2, 3]);
+  // A pure reorder is a permutation.
+  assert.deepStrictEqual(M.fromsOf(['a', 'b', 'c'], ['c', 'a', 'b']), [3, 1, 2]);
+  // Empty lists.
+  assert.deepStrictEqual(M.fromsOf([], []), []);
+  assert.deepStrictEqual(M.fromsOf(['a', 'b'], []), []);
+  assert.deepStrictEqual(M.fromsOf([], ['x', 'y']), [null, null]);
+});
+
+test('addColumn takes width only from a share column', () => {
+  // The fit column holds 12 as a number, but that is not a width to halve.
+  const fit = M.setColumnKind(p('t1 t2 t3'), 2, 'fit', 12);
+  assert.strictEqual(s(fit), 't1 t2 t3 / 4 4 4:fit');
+  const added = M.addColumn(fit, 1);
+  assert.strictEqual(s(added.model), 't1 t2 t3 t4 / 4 2 4:fit 2');
+  assert.strictEqual(added.model.cols[2], 4);
+  assert.deepStrictEqual(added.model.kinds, ['', '', 'fit', '']);
+  // Without any share wide enough, the new column gets the least width.
+  const narrow = M.addColumn(p('t1 t2 t3 / 1 1 10:fit'), 1);
+  assert.strictEqual(s(narrow.model), 't1 t2 t3 t4 / 1 1 10:fit 1');
+  const wide = M.addColumn(p('t1 t2 t3 / 1 1 10:fit'), 2);
+  assert.strictEqual(s(wide.model), 't1 t2 t3 t4 / 1 1 10:fit 2');
 });
 
 console.log('ok ' + count + ' tests');

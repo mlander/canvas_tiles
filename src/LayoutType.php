@@ -16,8 +16,8 @@ namespace Drupal\canvas_tiles;
  * @endcode
  *
  * The prop may carry settings for its grid under the key in ::SETTINGS. Canvas
- * recognises a type only when a prop is exactly that type, so with settings
- * next to the reference it sees an unknown text prop. This class recognises
+ * recognizes a type only when a prop is exactly that type, so with settings
+ * next to the reference it sees an unknown text prop. This class recognizes
  * such a prop by the pattern of the type instead.
  */
 final class LayoutType {

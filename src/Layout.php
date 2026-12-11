@@ -10,14 +10,25 @@ namespace Drupal\canvas_tiles;
  * The string format is described by this grammar:
  * @code
  * layout      := arrangement ( " @" name ": " override )*
- * override    := arrangement | columns | "inherit"
+ * name        := [a-z][a-z0-9_]*
+ * override    := arrangement | columns ( " reversed" )? | "auto " size
+ *                | "swipe" | "inherit"
+ * columns     := 1 to 12
+ * size        := "small" | "medium" | "large"
  * arrangement := rows ( " / " widths )?
  * rows        := row ( " | " row )*
  * row         := cell ( " " cell )*
- * cell        := "t" [1-9][0-9]* | "."
+ * cell        := "t" number | "."
  * widths      := width ( " " width )*
- * width       := integer ( ":" ( "fit" | "small" | "medium" | "large" ) )?
+ * width       := number ( ":" ( "fit" | size ) )?
+ * number      := 1 to 9999, without leading zeros
  * @endcode
+ *
+ * Under the name "default", which stands for every width, only "auto" means
+ * something; any other override there is dropped. An override that cannot be
+ * read is dropped as well, and the rest of the layout stays. The model in
+ * js/tiles-model.js reads the same strings the same way; the two share the
+ * cases in tests/fixtures/layouts.json.
  *
  * This class has no Drupal dependencies.
  */
@@ -67,16 +78,25 @@ final class Layout {
   /**
    * The largest number of columns a layout may have.
    */
-  private const MAX_COLUMNS = 12;
+  public const MAX_COLUMNS = 12;
+
+  /**
+   * The longest layout string that is read.
+   *
+   * Far more than an editor can build by hand; it keeps a string made to be
+   * huge from being parsed, stored and sent to every editor.
+   */
+  public const MAX_LENGTH = 4000;
 
   /**
    * Constructs a layout.
    *
    * @param array{rows: list<list<string>>, widths: list<int>|null, kinds: list<string>|null} $base
    *   The base arrangement.
-   * @param array<string, array{type: string, columns?: int, arrangement?: array{rows: list<list<string>>, widths: list<int>|null, kinds: list<string>|null}}> $overrides
+   * @param array<string, array{type: string, columns?: int, reversed?: bool, size?: string, arrangement?: array{rows: list<list<string>>, widths: list<int>|null, kinds: list<string>|null}}> $overrides
    *   The overrides keyed by breakpoint name, in the order they were parsed.
-   *   The type is one of "columns", "inherit" or "arrangement".
+   *   The type is one of "columns", "auto", "swipe", "inherit" or
+   *   "arrangement".
    */
   private function __construct(
     private readonly array $base,
@@ -90,11 +110,14 @@ final class Layout {
    *   The layout string.
    *
    * @return self|null
-   *   The layout, or NULL when the base arrangement is invalid. Invalid
-   *   overrides are dropped.
+   *   The layout, or NULL when the string is too long or the base arrangement
+   *   is invalid. Invalid overrides are dropped.
    */
   public static function parse(string $value): ?self {
-    $parts = preg_split('/\s+@([a-z0-9_]+):\s*/', trim($value), -1, PREG_SPLIT_DELIM_CAPTURE);
+    if (strlen($value) > self::MAX_LENGTH) {
+      return NULL;
+    }
+    $parts = preg_split('/\s+@/', trim($value));
     if ($parts === FALSE) {
       return NULL;
     }
@@ -103,15 +126,18 @@ final class Layout {
       return NULL;
     }
     $overrides = [];
-    for ($i = 0; $i + 1 < count($parts); $i += 2) {
-      $name = $parts[$i];
-      $override = self::parseOverride($parts[$i + 1]);
-      if ($override === NULL) {
+    foreach ($parts as $part) {
+      if (!preg_match('/^([a-z][a-z0-9_]*):\s*(.+)$/s', trim($part), $match)) {
         continue;
       }
-      // The last override with a given name wins.
-      unset($overrides[$name]);
-      $overrides[$name] = $override;
+      $override = self::parseOverride($match[2]);
+      // At every width tiles either keep the arrangement or follow each
+      // other in as many columns as fit; nothing else is offered there.
+      if ($override === NULL || ($match[1] === self::ALWAYS && $override['type'] !== 'auto')) {
+        continue;
+      }
+      // The last override with a given name wins and keeps the first place.
+      $overrides[$match[1]] = $override;
     }
     return new self($base, $overrides);
   }
@@ -187,7 +213,7 @@ final class Layout {
       'swipe' => $this->uses(static fn (array $override): bool => $override['type'] === 'swipe'),
     ];
     $always = $this->overrides[self::ALWAYS] ?? NULL;
-    $flows = $always !== NULL && in_array($always['type'], ['columns', 'auto', 'swipe'], TRUE);
+    $flows = $always !== NULL;
     $css = $flows
       ? $this->flowRules($selector, $always, NULL)
       : $selector . '{' . self::gridDeclarations($this->base) . '}' . self::placements($selector, $this->base);
@@ -360,12 +386,8 @@ final class Layout {
     if (preg_match('/^auto (small|medium|large)$/', $text, $match)) {
       return ['type' => 'auto', 'size' => $match[1]];
     }
-    if (preg_match('/^([0-9]{1,2})( reversed)?$/', $text, $match)) {
-      $columns = (int) $match[1];
-      if ($columns < 1 || $columns > self::MAX_COLUMNS) {
-        return NULL;
-      }
-      return ['type' => 'columns', 'columns' => $columns, 'reversed' => isset($match[2])];
+    if (preg_match('/^([1-9]|1[0-2])( reversed)?$/', $text, $match)) {
+      return ['type' => 'columns', 'columns' => (int) $match[1], 'reversed' => isset($match[2])];
     }
     $arrangement = self::parseArrangement($text);
     return $arrangement === NULL ? NULL : ['type' => 'arrangement', 'arrangement' => $arrangement];
@@ -413,7 +435,7 @@ final class Layout {
     if (isset($sections[1])) {
       $widths = [];
       foreach (preg_split('/\s+/', trim($sections[1])) ?: [] as $width) {
-        if (!preg_match('/^([0-9]{1,4})(?::(fit|small|medium|large))?$/', $width, $match) || (int) $match[1] < 1) {
+        if (!preg_match('/^([1-9][0-9]{0,3})(?::(fit|small|medium|large))?$/', $width, $match)) {
           return NULL;
         }
         $widths[] = (int) $match[1];
@@ -423,8 +445,13 @@ final class Layout {
         return NULL;
       }
     }
-    // Kinds are only there when at least one column is not a share.
-    return ['rows' => $rows, 'widths' => $widths, 'kinds' => array_filter($kinds) === [] ? NULL : $kinds];
+    // Kinds are only there when at least one column is not a share. Shares
+    // that are all equal say nothing, so they are left out.
+    $kinds = array_filter($kinds) === [] ? NULL : $kinds;
+    if ($kinds === NULL && $widths !== NULL && count(array_unique($widths)) === 1) {
+      $widths = NULL;
+    }
+    return ['rows' => $rows, 'widths' => $widths, 'kinds' => $kinds];
   }
 
   /**

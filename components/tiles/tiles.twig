@@ -6,11 +6,10 @@
     row_gap ? 'canvas-tiles--row-gap-' ~ row_gap,
     'canvas-tiles--rows-' ~ (row_height|default('auto')),
     'canvas-tiles--align-' ~ (align|default('top')),
-    grid.class,
   ]
 %}
 <div{{ attributes.addClass(grid.container) }}>
-  <div class="{{ classes|filter(c => c)|join(' ') }}"{% if grid.swipes %} tabindex="0"{% endif %}>
+  <div{{ grid.attributes.addClass(classes|filter(c => c)) }}>
     {% block tiles %}{% endblock %}
     {{ grid.style }}
   </div>

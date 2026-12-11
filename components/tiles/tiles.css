@@ -14,6 +14,12 @@
   /* These are set on every grid, so a grid inside a tile does not take over
      the settings of the grid around it. */
   --canvas-tiles-gap: 0px;
+  /* The three gaps. They grow with the width of the grid, between a least
+     and a most. A theme sets a gap of its own with --canvas-tiles-gap-small,
+     -medium or -large. */
+  --canvas-tiles-step-small: var(--canvas-tiles-gap-small, clamp(0.25rem, 1.5cqi, 0.5rem));
+  --canvas-tiles-step-medium: var(--canvas-tiles-gap-medium, clamp(0.75rem, 3cqi, 1.5rem));
+  --canvas-tiles-step-large: var(--canvas-tiles-gap-large, clamp(1rem, 6cqi, 3rem));
   --canvas-tiles-align: flex-start;
   --canvas-tiles-ratio: initial;
   /* How wide one column is. The rules made for each layout set the number of
@@ -23,17 +29,15 @@
   );
 }
 
-/* Gaps grow with the width of the grid, between a least and a most. A theme
-   sets a gap of its own with --canvas-tiles-gap-small, -medium or -large. */
-.canvas-tiles--gap-small { --canvas-tiles-gap: var(--canvas-tiles-gap-small, clamp(0.25rem, 1.5cqi, 0.5rem)); }
-.canvas-tiles--gap-medium { --canvas-tiles-gap: var(--canvas-tiles-gap-medium, clamp(0.75rem, 3cqi, 1.5rem)); }
-.canvas-tiles--gap-large { --canvas-tiles-gap: var(--canvas-tiles-gap-large, clamp(1rem, 6cqi, 3rem)); }
+.canvas-tiles--gap-small { --canvas-tiles-gap: var(--canvas-tiles-step-small); }
+.canvas-tiles--gap-medium { --canvas-tiles-gap: var(--canvas-tiles-step-medium); }
+.canvas-tiles--gap-large { --canvas-tiles-gap: var(--canvas-tiles-step-large); }
 
 /* A row gap of its own; without one the gap above applies to rows too. */
 .canvas-tiles--row-gap-none { row-gap: 0; }
-.canvas-tiles--row-gap-small { row-gap: var(--canvas-tiles-gap-small, clamp(0.25rem, 1.5cqi, 0.5rem)); }
-.canvas-tiles--row-gap-medium { row-gap: var(--canvas-tiles-gap-medium, clamp(0.75rem, 3cqi, 1.5rem)); }
-.canvas-tiles--row-gap-large { row-gap: var(--canvas-tiles-gap-large, clamp(1rem, 6cqi, 3rem)); }
+.canvas-tiles--row-gap-small { row-gap: var(--canvas-tiles-step-small); }
+.canvas-tiles--row-gap-medium { row-gap: var(--canvas-tiles-step-medium); }
+.canvas-tiles--row-gap-large { row-gap: var(--canvas-tiles-step-large); }
 
 /* Row height: as tall as the content, all as tall as the tallest row, or at
    least a height the theme can set. */

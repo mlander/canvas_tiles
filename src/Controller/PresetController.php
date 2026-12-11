@@ -32,11 +32,11 @@ final class PresetController extends ControllerBase {
     $label = \is_array($data) ? ($data['label'] ?? NULL) : NULL;
     $layout = \is_array($data) ? ($data['layout'] ?? NULL) : NULL;
     if (!\is_string($label) || !\is_string($layout)) {
-      return new JsonResponse(['message' => 'A preset needs a name and a layout.'], 400);
+      return new JsonResponse(['message' => (string) $this->t('A preset needs a name and a layout.')], 400);
     }
     $problem = $this->presets->add($label, $layout);
     if ($problem !== NULL) {
-      return new JsonResponse(['message' => $problem], 400);
+      return new JsonResponse(['message' => (string) $problem], 400);
     }
     return new JsonResponse(['presets' => $this->presets->all()]);
   }
@@ -48,10 +48,13 @@ final class PresetController extends ControllerBase {
    *   The ID of the preset.
    *
    * @return \Symfony\Component\HttpFoundation\JsonResponse
-   *   The presets that are left.
+   *   The presets that are left, or the reason nothing was deleted.
    */
   public function remove(string $id): JsonResponse {
-    $this->presets->remove($id);
+    $problem = $this->presets->remove($id);
+    if ($problem !== NULL) {
+      return new JsonResponse(['message' => (string) $problem], 409);
+    }
     return new JsonResponse(['presets' => $this->presets->all()]);
   }
 

@@ -5,16 +5,27 @@
  * An arrangement string is a CSS grid-template-areas value: rows separated by
  * " | ", cells by a space. Each cell is t<k> or "." for an empty cell. Tile
  * number k is the position of a child component in the slot, counted from
- * one, so there is no upper limit. Cells sharing a number form one rectangular
- * tile. Column widths may follow after " / ", one whole number per column:
+ * one, up to 9999. Cells sharing a number form one rectangular tile. Column
+ * widths may follow after " / ", one whole number up to 9999 per column:
  * "t1 t1 t2 | t3 t4 t2 / 6 3 3". A width can carry a kind after a colon: fit
  * (as wide as its content), small, medium or large (a fixed width). The number
  * stays the nominal share: "t1 t2 t3 / 3:medium 6 3:fit".
  *
  * A layout string is the default arrangement, followed by one override per
  * breakpoint: "t1 t2 | t3 t4 @medium: 2 @small: t2 | t1 | t3 | t4". An
- * override is a number (tiles flow in order into that many columns), an
- * arrangement of the same tiles, or "inherit" (no change at this breakpoint).
+ * override is one of:
+ * - a number from 1 to 12: the tiles follow each other in that many columns,
+ *   with " reversed" after it the last tile first;
+ * - "auto small", "auto medium" or "auto large": as many columns as fit at
+ *   that least width;
+ * - "swipe": one row to swipe through;
+ * - an arrangement of the same tiles;
+ * - "inherit": no change at this breakpoint.
+ * Under the name "default", which stands for every width, only "auto" means
+ * something; any other override there is dropped.
+ *
+ * Drupal\canvas_tiles\Layout reads the same strings the same way on the
+ * server. The two share the cases in tests/fixtures/layouts.json.
  *
  * A model is { rows: number[][], cols?: number[], kinds?: string[] } holding
  * the tile number of each cell, or 0 for an empty cell, the column widths when
@@ -41,10 +52,14 @@
   // The name that stands for "at every width" where breakpoints are named.
   const ALWAYS = 'default';
   const DEFAULT = 't1 t2 | t3 t4';
-  const TOKEN_PATTERN = /^t[1-9][0-9]*$/;
-  const WIDTH_PATTERN = /^([1-9][0-9]*)(?::(fit|small|medium|large))?$/;
+  // The longest layout string that is read, as on the server.
+  const MAX_LENGTH = 4000;
+  const TOKEN_PATTERN = /^t[1-9][0-9]{0,3}$/;
+  const WIDTH_PATTERN = /^([1-9][0-9]{0,3})(?::(fit|small|medium|large))?$/;
+  const COLUMNS_PATTERN = /^([1-9]|1[0-2])( reversed)?$/;
   const KINDS = ['fit', 'small', 'medium', 'large'];
-  const NAME_PATTERN = /^([a-z0-9_]+):\s*(.+)$/;
+  // A name starts with a letter, so no name reads as a number.
+  const NAME_PATTERN = /^([a-z][a-z0-9_]*):\s*(.+)$/;
 
   const PRESETS = [
     { id: 'cols-2', label: '2 columns', areas: 't1 t2' },
@@ -203,7 +218,7 @@
    *   that cannot be read is left out.
    */
   function parseLayout(str) {
-    if (typeof str !== 'string') {
+    if (typeof str !== 'string' || str.length > MAX_LENGTH) {
       return null;
     }
     const parts = str.trim().split(/\s+@/);
@@ -211,36 +226,40 @@
     if (!base) {
       return null;
     }
-    const overrides = {};
+    // Without a prototype, so a breakpoint can have any name, also one that
+    // every object has, such as "constructor".
+    const overrides = Object.create(null);
     parts.slice(1).forEach(function (part) {
       const match = NAME_PATTERN.exec(part.trim());
       if (!match) {
         return;
       }
       const value = match[2].trim();
+      const columns = COLUMNS_PATTERN.exec(value);
+      let override = null;
       if (value === 'inherit') {
-        overrides[match[1]] = { kind: 'inherit' };
+        override = { kind: 'inherit' };
       }
       else if (value === 'swipe') {
-        overrides[match[1]] = { kind: 'swipe' };
+        override = { kind: 'swipe' };
       }
       else if (/^auto (small|medium|large)$/.test(value)) {
-        overrides[match[1]] = { kind: 'auto', size: value.slice(5) };
+        override = { kind: 'auto', size: value.slice(5) };
       }
-      else if (/^[0-9]+( reversed)?$/.test(value)) {
-        const columns = parseInt(value, 10);
-        if (columns >= 1 && columns <= MAX_COLUMNS) {
-          overrides[match[1]] = { kind: 'columns', columns };
-          if (/reversed$/.test(value)) {
-            overrides[match[1]].reversed = true;
-          }
+      else if (columns) {
+        override = { kind: 'columns', columns: parseInt(columns[1], 10) };
+        if (columns[2]) {
+          override.reversed = true;
         }
       }
       else {
         const model = parse(value);
-        if (model) {
-          overrides[match[1]] = { kind: 'custom', model };
-        }
+        override = model ? { kind: 'custom', model } : null;
+      }
+      // At every width tiles either keep the arrangement or follow each
+      // other in as many columns as fit; nothing else is offered there.
+      if (override && (match[1] !== ALWAYS || override.kind === 'auto')) {
+        overrides[match[1]] = override;
       }
     });
     return { base, overrides };
@@ -509,9 +528,13 @@
     if (!cols) {
       return undefined;
     }
-    const widest = cols.lastIndexOf(Math.max.apply(null, cols));
-    const taken = Math.floor(cols[widest] / 2);
-    // No column wide enough to halve: back to equal widths.
+    // Only a share of the width can give some of it away: the number of a
+    // column that is fixed or as wide as its content is not its width.
+    const shares = cols.map((width, i) => (kinds && kinds[i] ? 0 : width));
+    const widest = shares.lastIndexOf(Math.max.apply(null, shares));
+    const taken = Math.floor(shares[widest] / 2);
+    // No column wide enough to halve: back to equal widths, or with kinds,
+    // which need the widths, the least width for the new column.
     if (taken < (least || 1)) {
       return kinds ? cols.concat(least || 1) : undefined;
     }
@@ -664,7 +687,7 @@
 
   /** Applies a change of the default arrangement to a whole layout. */
   function applyBase(layout, change) {
-    const overrides = {};
+    const overrides = Object.create(null);
     Object.keys(layout.overrides).forEach(function (name) {
       const o = layout.overrides[name];
       if (o.kind !== 'custom') {
@@ -759,6 +782,30 @@
   }
 
   /**
+   * Tells which old tile each child of a changed list of children continues.
+   *
+   * @param {string[]} oldIds
+   *   The IDs of the children before, in order: child k was tile k.
+   * @param {string[]} newIds
+   *   The IDs of the children now.
+   *
+   * @return {Array<?number>}
+   *   Per child now, the number of the old tile it continues. A child that is
+   *   new takes over the tile that stood in its position when that tile is
+   *   gone, so replacing a component in place keeps the tile; else null.
+   */
+  function fromsOf(oldIds, newIds) {
+    const numbers = new Map(oldIds.map((id, i) => [id, i + 1]));
+    const kept = new Set(newIds.filter((id) => numbers.has(id)));
+    return newIds.map(function (id, i) {
+      if (numbers.has(id)) {
+        return numbers.get(id);
+      }
+      return i < oldIds.length && !kept.has(oldIds[i]) ? i + 1 : null;
+    });
+  }
+
+  /**
    * Tiles 1..total in rows of the given number of columns: in order, or with
    * the last tile first when reversed.
    */
@@ -785,12 +832,12 @@
   }
 
   return {
-    MAX_COLUMNS, ALWAYS, DEFAULT, PRESETS,
+    MAX_COLUMNS, MAX_LENGTH, ALWAYS, DEFAULT, PRESETS,
     parse, serialize, parseLayout, serializeLayout, isValid, tiles, count,
     expandRect, canonical, emptyCells,
     merge, canSplit, split, addRow, addColumn, removeRow, removeColumn,
     applyPreset, swap,
     shares, resizeColumn, equalColumns, kinds, setColumnKind, COLUMN_KINDS: KINDS,
-    applyBase, remap, place, unplaced, flow, orderDiffers, follow,
+    applyBase, remap, place, unplaced, flow, orderDiffers, follow, fromsOf,
   };
 });
