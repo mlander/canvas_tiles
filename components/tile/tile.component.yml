@@ -40,17 +40,19 @@ props:
       title: Gap between items
       description: 'The space between the components in this tile.'
       enum:
+        - inherit
         - none
         - small
         - medium
         - large
       meta:enum:
+        inherit: Same as the grid
         none: None
         small: Small
         medium: Medium
         large: Large
       examples:
-        - none
+        - inherit
 slots:
   content:
     title: Content

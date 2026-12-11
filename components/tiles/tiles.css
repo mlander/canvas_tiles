@@ -24,6 +24,7 @@
   --canvas-tiles-step-medium: var(--canvas-tiles-gap-medium, clamp(0.75rem, 3cqi, 1.5rem));
   --canvas-tiles-step-large: var(--canvas-tiles-gap-large, clamp(1rem, 6cqi, 3rem));
   --canvas-tiles-align: flex-start;
+  --canvas-tiles-item-gap: 0px;
   --canvas-tiles-ratio: initial;
   /* How wide one column is. The rules made for each layout set the number of
      columns; the gaps between them come off the width of the grid. */
@@ -78,15 +79,21 @@
 .canvas-tile__content {
   display: flex;
   flex-direction: column;
+  gap: var(--canvas-tiles-item-gap, 0px);
   min-width: 0;
 }
 
-/* The space between the items of one tile, in the same three steps as the
-   gap of the grid. Outside a grid the steps have no value, so each has one
-   of its own here. */
-.canvas-tile--gap-small > .canvas-tile__content { gap: var(--canvas-tiles-step-small, 0.5rem); }
-.canvas-tile--gap-medium > .canvas-tile__content { gap: var(--canvas-tiles-step-medium, 1.5rem); }
-.canvas-tile--gap-large > .canvas-tile__content { gap: var(--canvas-tiles-step-large, 3rem); }
+/* The space between the items of a tile, in the same three steps as the gap
+   of the grid. The grid sets it for all its tiles; a tile can set its own.
+   Outside a grid the steps have no value, so each has one of its own here. */
+.canvas-tiles--item-gap-small { --canvas-tiles-item-gap: var(--canvas-tiles-step-small); }
+.canvas-tiles--item-gap-medium { --canvas-tiles-item-gap: var(--canvas-tiles-step-medium); }
+.canvas-tiles--item-gap-large { --canvas-tiles-item-gap: var(--canvas-tiles-step-large); }
+
+.canvas-tile--gap-none { --canvas-tiles-item-gap: 0px; }
+.canvas-tile--gap-small { --canvas-tiles-item-gap: var(--canvas-tiles-step-small, 0.5rem); }
+.canvas-tile--gap-medium { --canvas-tiles-item-gap: var(--canvas-tiles-step-medium, 1.5rem); }
+.canvas-tile--gap-large { --canvas-tiles-item-gap: var(--canvas-tiles-step-large, 3rem); }
 
 /* A position of its own on a tile, in place of the one the grid sets. A grid
    inside the tile sets the value again for its own tiles. */

@@ -34,7 +34,7 @@ across a row, or stretched to fill the tile).
 | Component | Purpose |
 |---|---|
 | `canvas_tiles:tiles` | The grid. One layout prop, one slot. |
-| `canvas_tiles:tile` | A plain tile. One slot, a switch to stay in view while the page scrolls, a content position (the same as the grid, or one of its own) and a gap between its items. |
+| `canvas_tiles:tile` | A plain tile. One slot, a switch to stay in view while the page scrolls, and a content position and a gap between its items: each the same as the grid, or its own. |
 
 Every setting of both components has a value: Canvas fills them in for a new
 grid or tile, and for one placed before a setting existed. A template that
@@ -88,8 +88,10 @@ The content position on the grid is the default for all its tiles. The plain
 Tile has the same setting to replace it for one tile. A tile of your own can
 offer that too: give the tile one of the classes `canvas-tile--align-top`,
 `-center`, `-bottom`, `-last-bottom` or `-stretch` from a prop of its own.
-The classes `canvas-tile--gap-small`, `-medium` and `-large` put space between
-the items of a tile, in the steps of the gap of the grid.
+The gap between the items of a tile works the same way: the grid sets
+`--canvas-tiles-item-gap` for all its tiles, the element with the class
+`canvas-tile__content` uses it, and the classes `canvas-tile--gap-none`,
+`-small`, `-medium` and `-large` replace it for one tile.
 
 ## A grid of your own
 
@@ -251,6 +253,7 @@ own can use the same ones.
 | `canvas-tiles--rows-square`, `-4-3`, `-16-9` | A tile of one cell has this shape, unless its content is taller. This holds for columns of equal width and the default swipe width; rows are sized from the average column. |
 | `canvas-tiles--align-center`, `-bottom` | Where content sits in a tile. |
 | `canvas-tiles--align-last-bottom` | Content at the top, the last item of each tile at the bottom. |
+| `canvas-tiles--item-gap-small`, `-medium`, `-large` | The space between the items inside each tile. |
 | `canvas-tiles--align-stretch` | The items of each tile grow to fill its height. What is inside an item has to fill it in turn, for example with `height: 100%`. |
 
 ## Breakpoints

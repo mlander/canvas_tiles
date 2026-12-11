@@ -6,6 +6,7 @@
     row_gap and row_gap != 'inherit' ? 'canvas-tiles--row-gap-' ~ row_gap,
     'canvas-tiles--rows-' ~ (row_height|default('auto')),
     'canvas-tiles--align-' ~ (align|default('top')),
+    item_gap and item_gap != 'none' ? 'canvas-tiles--item-gap-' ~ item_gap,
   ]
 %}
 <div{{ attributes.addClass(grid.container) }}>

@@ -11,6 +11,7 @@ props:
     - row_gap
     - row_height
     - align
+    - item_gap
   properties:
     areas:
       type: string
@@ -85,6 +86,22 @@ props:
         stretch: Stretched to fill the tile
       examples:
         - top
+    item_gap:
+      type: string
+      title: Gap between items in a tile
+      description: 'The space between the components inside each tile.'
+      enum:
+        - none
+        - small
+        - medium
+        - large
+      meta:enum:
+        none: None
+        small: Small
+        medium: Medium
+        large: Large
+      examples:
+        - none
 slots:
   tiles:
     title: Tiles
