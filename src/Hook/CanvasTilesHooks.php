@@ -104,6 +104,9 @@ final class CanvasTilesHooks {
    *         tiles: ['mytheme:panel', 'canvas_tiles:tile']
    *         # Column widths snap to this many units; 12 when left out.
    *         units: 12
+   *         # The narrowest a column can be made, in units; a sixth of the
+   *         # units when left out. This also limits how many columns fit.
+   *         column_width: { min: 2 }
    *         # How many columns and rows the default layout may have.
    *         columns: { min: 2, max: 4 }
    *         rows: { max: 3 }
@@ -175,7 +178,7 @@ final class CanvasTilesHooks {
    * @param int $position
    *   How many layout props of the component come before this one.
    *
-   * @return array{prop: string, slot: string, units: int, tile: string|null, tiles: list<string>, columns: array{min: int, max: int}, rows: array{min: int, max: int|null}}
+   * @return array{prop: string, slot: string, units: int, tile: string|null, tiles: list<string>, columns: array{min: int, max: int}, rows: array{min: int, max: int|null}, column_width: array{min: int}}
    *   The settings, complete and within bounds.
    */
   private function gridSettings(string $prop, array $config, array $slots, int $position): array {
@@ -183,12 +186,19 @@ final class CanvasTilesHooks {
     $units = $config['units'] ?? NULL;
     $tile = $config['tile'] ?? NULL;
     $number = static fn (mixed $value, int $low, int $high): ?int => \is_int($value) && $value >= $low && $value <= $high ? $value : NULL;
-    $min_columns = $number($config['columns']['min'] ?? NULL, 1, 12) ?? 1;
+    $units = $number($units, 2, 24) ?? 12;
+    $min_columns = $number($config['columns']['min'] ?? NULL, 1, \min(12, $units)) ?? 1;
     $min_rows = $number($config['rows']['min'] ?? NULL, 1, 1000) ?? 1;
+    // The fewest columns the grid may have must still fit at the least width.
+    $widest_least = \intdiv($units, $min_columns);
+    $least = $number($config['column_width']['min'] ?? NULL, 1, $widest_least)
+      ?? \max(1, \min($widest_least, \intdiv($units, 6)));
+    // No more columns than fit at the least width.
+    $most_columns = \min(12, \intdiv($units, $least));
     return [
       'prop' => $prop,
       'slot' => \in_array($slot, $slots, TRUE) ? $slot : ($slots[$position] ?? $slots[0]),
-      'units' => $number($units, 2, 24) ?? 12,
+      'units' => $units,
       'tile' => \is_string($tile) && $tile !== '' ? SingleDirectoryComponent::convertMachineNameToId($tile) : NULL,
       'tiles' => \array_values(\array_map(
         SingleDirectoryComponent::convertMachineNameToId(...),
@@ -196,12 +206,13 @@ final class CanvasTilesHooks {
       )),
       'columns' => [
         'min' => $min_columns,
-        'max' => $number($config['columns']['max'] ?? NULL, $min_columns, 12) ?? 12,
+        'max' => \min($most_columns, $number($config['columns']['max'] ?? NULL, $min_columns, 12) ?? 12),
       ],
       'rows' => [
         'min' => $min_rows,
         'max' => $number($config['rows']['max'] ?? NULL, $min_rows, 1000),
       ],
+      'column_width' => ['min' => $least],
     ];
   }
 

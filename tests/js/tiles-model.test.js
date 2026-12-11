@@ -351,6 +351,14 @@ test('resizeColumn moves whole units between two columns', () => {
   assert.strictEqual(M.resizeColumn(p('t1 t2 / 11 1'), 0, 1, 12), null);
   assert.strictEqual(M.resizeColumn(m, 2, 1, 12), null);
   assert.strictEqual(M.resizeColumn(m, 0, 0, 12), null);
+  // With a least width no column gets narrower than that.
+  assert.strictEqual(s(M.resizeColumn(m, 1, -5, 12, 2)), 't1 t2 t3 / 4 2 6');
+  assert.strictEqual(M.resizeColumn(wide, 1, -5, 12, 2), null);
+  assert.strictEqual(s(M.resizeColumn(m, 0, 9, 12, 3)), 't1 t2 t3 / 5 3 4');
+  assert.strictEqual(M.resizeColumn(p('t1 t2 / 10 2'), 0, 1, 12, 2), null);
+  // A column that is too narrow already is widened by the first move.
+  assert.strictEqual(s(M.resizeColumn(p('t1 t2 t3 / 6 1 5'), 1, -1, 12, 2)), 't1 t2 t3 / 6 2 4');
+  assert.strictEqual(M.resizeColumn(p('t1 t2 t3 / 10 1 1'), 1, 1, 12, 2), null);
   // Five columns do not divide twelve units evenly.
   assert.strictEqual(s(M.resizeColumn(p('t1 t2 t3 t4 t5'), 3, 1, 12)), 't1 t2 t3 t4 t5 / 3 3 2 3 1');
   assert.strictEqual(s(M.equalColumns(wide)), 't1 t2 t3');
@@ -366,6 +374,9 @@ test('operations carry column widths along', () => {
   assert.strictEqual(s(M.addColumn(m).model), 't1 t2 t3 t4');
   assert.strictEqual(s(M.addColumn(p('t1 t2 / 8 4')).model), 't1 t2 t3');
   assert.strictEqual(s(M.addColumn(p('t1 t2 / 9 3')).model), 't1 t2 t3 / 5 3 4');
+  // A new column takes half of the widest one, unless that is too narrow.
+  assert.strictEqual(s(M.addColumn(p('t1 t2 / 9 3'), 4).model), 't1 t2 t3 / 5 3 4');
+  assert.strictEqual(s(M.addColumn(p('t1 t2 / 9 3'), 5).model), 't1 t2 t3');
   assert.strictEqual(s(M.removeColumn(m, 2).model), 't1 t2');
   assert.strictEqual(s(M.removeColumn(m, 0).model), 't1 t2 / 9 3');
   assert.strictEqual(s(M.applyPreset(m, 't1 t2').model), 't1 t2');

@@ -382,13 +382,13 @@
     return keep(finish(matrix, {}, []), model.cols);
   }
 
-  function addColumn(model) {
+  function addColumn(model, least) {
     if (model.rows[0].length >= MAX_COLUMNS) {
       return null;
     }
     const matrix = cloneRows(model.rows);
     matrix.forEach((row, i) => row.push(-(i + 1)));
-    return keep(finish(matrix, {}, []), widen(model.cols));
+    return keep(finish(matrix, {}, []), widen(model.cols, least));
   }
 
   function removeRow(model, index) {
@@ -457,13 +457,14 @@
   /* ---- Column widths --------------------------------------------------- */
 
   /** Widths for a column added at the end: half of the widest column. */
-  function widen(cols) {
+  function widen(cols, least) {
     if (!cols) {
       return undefined;
     }
     const widest = cols.lastIndexOf(Math.max.apply(null, cols));
     const taken = Math.floor(cols[widest] / 2);
-    if (taken < 1) {
+    // No column wide enough to halve: back to equal widths.
+    if (taken < (least || 1)) {
       return undefined;
     }
     const next = cols.slice();
@@ -501,10 +502,11 @@
   /**
    * Moves the border between column index and the next one by delta units.
    *
-   * Equal columns first get whole units out of the given total. Returns the
-   * new model, or null when nothing changes.
+   * Equal columns first get whole units out of the given total. No column
+   * gets narrower than the least width, one unit when none is given. Returns
+   * the new model, or null when nothing changes.
    */
-  function resizeColumn(model, index, delta, units) {
+  function resizeColumn(model, index, delta, units, least) {
     const width = model.rows[0].length;
     if (index < 0 || index >= width - 1 || !delta) {
       return null;
@@ -513,8 +515,13 @@
     if (!cols) {
       return null;
     }
+    const low = least || 1;
     const pair = cols[index] + cols[index + 1];
-    const left = Math.max(1, Math.min(pair - 1, cols[index] + delta));
+    // Two columns too narrow to both reach the least width stay as they are.
+    if (pair < 2 * low) {
+      return null;
+    }
+    const left = Math.max(low, Math.min(pair - low, cols[index] + delta));
     if (left === cols[index]) {
       return null;
     }

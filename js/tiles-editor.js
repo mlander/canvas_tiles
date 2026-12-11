@@ -145,11 +145,11 @@
      *
      * @return {Array<{prop: string, slot: string, units: number, tile: ?string,
      *   tiles: string[], columns: {min: number, max: number},
-     *   rows: {min: number, max: ?number}}>}
+     *   rows: {min: number, max: ?number}, column_width: {min: number}}>}
      *   Per grid: its layout prop, the slot holding its tiles, the units its
      *   column widths snap to, the tile type new tiles get, the tile types
-     *   allowed (all when empty) and how many columns and rows its default
-     *   layout may have.
+     *   allowed (all when empty), how many columns and rows its default
+     *   layout may have and how narrow a column may get, in units.
      */
     function gridsOf(node) {
       const declared = (settings().grids || {})[typeOf(node)];
@@ -163,8 +163,9 @@
         units: 12,
         tile: null,
         tiles: [],
-        columns: { min: 1, max: Model.MAX_COLUMNS },
+        columns: { min: 1, max: 6 },
         rows: { min: 1, max: null },
+        column_width: { min: 2 },
       }];
     }
 
@@ -914,6 +915,8 @@
     function GridEditor({ api, uuid, prop, info, value, kids, types }) {
       const name = gridKey(uuid, prop);
       const units = info.units;
+      // The narrowest a column may be dragged, in units.
+      const least = (info.column_width && info.column_width.min) || 1;
       const layout = Model.parseLayout(value) || Model.parseLayout(Model.DEFAULT);
       const base = layout.base;
       const total = Model.tiles(base).reduce((max, t) => Math.max(max, t.n), 0);
@@ -937,7 +940,7 @@
 
       // A column border being dragged shows its result before it is saved.
       const [drag, setDrag] = React.useState(null);
-      const shown = (drag && Model.resizeColumn(model, drag.index, drag.delta, units)) || model;
+      const shown = (drag && Model.resizeColumn(model, drag.index, drag.delta, units, least)) || model;
       const shares = Model.shares(shown);
       const shareSum = shares.reduce((sum, w) => sum + w, 0);
 
@@ -1233,7 +1236,7 @@
           window.removeEventListener('pointercancel', cancel);
           setDrag(null);
           if (keep) {
-            setModel(Model.resizeColumn(model, index, delta, units));
+            setModel(Model.resizeColumn(model, index, delta, units, least));
           }
         };
         const done = finish(true);
@@ -1248,7 +1251,7 @@
         if (step) {
           e.preventDefault();
           e.stopPropagation();
-          setModel(Model.resizeColumn(model, index, step, units));
+          setModel(Model.resizeColumn(model, index, step, units, least));
         }
       };
 
@@ -1256,7 +1259,7 @@
 
       // The limits of the grid hold for its default layout. A breakpoint is
       // there to make things smaller, so only the most columns applies to it.
-      const maxCols = Math.min(Model.MAX_COLUMNS, info.columns.max);
+      const maxCols = Math.min(Model.MAX_COLUMNS, info.columns.max, Math.floor(units / least));
       const minCols = point ? 1 : info.columns.min;
       const maxRows = point ? null : info.rows.max;
       const minRows = point ? 1 : info.rows.min;
@@ -1266,7 +1269,7 @@
       const withContent = kids.split('1').length - 1;
 
       const addRow = !maxRows || rowCount < maxRows ? Model.addRow(model) : null;
-      const addCol = colCount < maxCols ? Model.addColumn(model) : null;
+      const addCol = colCount < maxCols ? Model.addColumn(model, least) : null;
       const addColTitle = addCol ? 'Add column' : 'This grid has at most ' + plural(maxCols, 'column');
       const addRowTitle = addRow ? 'Add row' : 'This grid has at most ' + plural(maxRows, 'row');
       const presets = Model.PRESETS.filter(function (preset) {
@@ -1382,6 +1385,7 @@
       if (editable && shown.cols) {
         note('widths')(
           'Column widths: ' + shares.join(' · ') + '. ',
+          shares.some((w) => w < least) && 'A column is meant to be at least ' + least + ' wide. ',
           !drag && link('Make equal', () => setModel(Model.equalColumns(model)))
         );
       }
@@ -1502,7 +1506,7 @@
         h('span', { 'aria-live': 'polite' }, override.columns === 1 ? '1 column' : override.columns + ' columns'),
         h('button', {
           type: 'button', className: 'canvas-tiles-editor__button', 'aria-label': 'More columns',
-          disabled: override.columns >= Math.min(Model.MAX_COLUMNS, info.columns.max),
+          disabled: override.columns >= maxCols,
           onClick: () => setOverride({ kind: 'columns', columns: override.columns + 1 }, null),
         }, '+')
       );
@@ -1585,8 +1589,8 @@
           'aria-orientation': 'vertical',
           'aria-label': 'Border between columns ' + (i + 1) + ' and ' + (i + 2),
           'aria-valuenow': shares[i],
-          'aria-valuemin': 1,
-          'aria-valuemax': shares[i] + shares[i + 1] - 1,
+          'aria-valuemin': least,
+          'aria-valuemax': shares[i] + shares[i + 1] - least,
           title: 'Drag to resize the columns',
           style: { left },
           onPointerDown: startResize(i),

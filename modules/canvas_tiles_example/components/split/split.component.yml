@@ -15,9 +15,11 @@ props:
       $ref: json-schema-definitions://canvas_tiles.module/layout
       examples:
         - 't1 t2'
-      # Each layout prop names the slot that holds its tiles.
+      # Each layout prop names the slot that holds its tiles. A column of the
+      # main grid is at least a quarter of its width.
       x-canvas-tiles:
         slot: main
+        column_width: { min: 3 }
     aside_layout:
       type: string
       title: Aside layout
