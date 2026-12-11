@@ -997,6 +997,9 @@
       });
       const anchor = React.useRef(null);
       const dragging = React.useRef(false);
+      // Where the last press started: a click on the gaps only clears the
+      // selection when the press started there too.
+      const pressedGap = React.useRef(false);
       const diagramRef = React.useRef(null);
       // The tile waiting for a partner to change places with.
       const [swapFrom, setSwapFrom] = React.useState(0);
@@ -1769,9 +1772,15 @@
         className: 'canvas-tiles-editor__diagram' + (editable ? '' : ' is-fixed'),
         style: { gridTemplateColumns: tracks, gridTemplateRows: repeat(rowCount) },
         onPointerMove,
-        // Only the background (the gaps) clears; tile clicks bubble with a
-        // different target.
-        onClick: (e) => { if (e.target === e.currentTarget) { setSel(null); } },
+        onPointerDown: (e) => { pressedGap.current = e.target === e.currentTarget; },
+        // Only a click on the background (the gaps) clears. A drag from one
+        // tile to another also ends in a click on this element, because the
+        // browser sends it to what both tiles share; that one must not clear.
+        onClick: (e) => {
+          if (e.target === e.currentTarget && pressedGap.current) {
+            setSel(null);
+          }
+        },
       },
         cells.map((t) => {
           const isSel = selected.indexOf(t) !== -1;
