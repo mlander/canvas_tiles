@@ -348,42 +348,83 @@
   border-style: dashed;
 }
 
-/* Add / remove controls. */
+/* Add / remove controls: a small circle, so they do not read as tiles. The
+   button itself fills its cell to stay easy to hit. */
 .canvas-tiles-editor__add,
 .canvas-tiles-editor__remove {
+  position: relative;
+  isolation: isolate;
   display: flex;
   align-items: center;
   justify-content: center;
   min-width: 0;
   min-height: 0;
   padding: 0;
-  font-size: var(--font-size-3, 16px);
+  font-size: var(--font-size-2, 14px);
+  font-weight: 500;
   line-height: 1;
-  color: var(--gray-12, #202020);
-  background: var(--gray-a3, rgba(128, 128, 128, 0.12));
+  color: var(--gray-11, #666);
+  background: none;
   border: 0;
-  border-radius: var(--radius-2, 4px);
   cursor: pointer;
-  transition: color 120ms, background-color 120ms;
+  transition: color 120ms;
+}
+
+.canvas-tiles-editor__add::before,
+.canvas-tiles-editor__remove::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  top: 50%;
+  left: 50%;
+  box-sizing: border-box;
+  width: 18px;
+  height: 18px;
+  transform: translate(-50%, -50%);
+  background: var(--color-panel-solid, #fff);
+  border: 1px solid var(--gray-a8, rgba(0, 0, 0, 0.4));
+  border-radius: 50%;
+  transition: background-color 120ms, border-color 120ms;
 }
 
 .canvas-tiles-editor__remove:hover,
-.canvas-tiles-editor__remove:focus-visible {
-  color: var(--red-11, #ce2c31);
-  background: var(--red-a4, rgba(229, 72, 77, 0.2));
+.canvas-tiles-editor__remove:focus-visible,
+.canvas-tiles-editor__add:hover:not(:disabled),
+.canvas-tiles-editor__add:focus-visible {
+  color: #fff;
 }
 
-.canvas-tiles-editor__add:hover,
-.canvas-tiles-editor__add:focus-visible {
-  color: var(--accent-11, #3a5bc7);
-  background: var(--accent-a3, rgba(62, 99, 221, 0.12));
+.canvas-tiles-editor__remove:hover::before,
+.canvas-tiles-editor__remove:focus-visible::before {
+  background: var(--red-9, #e5484d);
+  border-color: var(--red-9, #e5484d);
+}
+
+.canvas-tiles-editor__add:hover:not(:disabled)::before,
+.canvas-tiles-editor__add:focus-visible::before {
+  background: var(--accent-9, #3e63dd);
+  border-color: var(--accent-9, #3e63dd);
 }
 
 .canvas-tiles-editor__add:disabled {
   opacity: 0.4;
   cursor: not-allowed;
-  background: var(--gray-a3, rgba(128, 128, 128, 0.12));
-  color: var(--gray-11, #666);
+}
+
+.canvas-tiles-editor__add:disabled::before {
+  border-style: dashed;
+}
+
+/* The outline of the shared focus style would box in the whole cell. */
+.canvas-tiles-editor .canvas-tiles-editor__add:focus-visible,
+.canvas-tiles-editor .canvas-tiles-editor__remove:focus-visible {
+  outline: 0;
+}
+
+.canvas-tiles-editor__add:focus-visible::before,
+.canvas-tiles-editor__remove:focus-visible::before {
+  outline: 2px solid var(--accent-9, #3e63dd);
+  outline-offset: 2px;
 }
 
 /* Fingers need more room than a pointer. */
@@ -391,6 +432,12 @@
   .canvas-tiles-editor__frame {
     grid-template-columns: 32px minmax(0, 1fr) 32px;
     grid-template-rows: 32px auto 32px;
+  }
+
+  .canvas-tiles-editor__add::before,
+  .canvas-tiles-editor__remove::before {
+    width: 24px;
+    height: 24px;
   }
 }
 
@@ -504,7 +551,9 @@
   .canvas-tiles-editor__preset,
   .canvas-tiles-editor__tile,
   .canvas-tiles-editor__add,
+  .canvas-tiles-editor__add::before,
   .canvas-tiles-editor__remove,
+  .canvas-tiles-editor__remove::before,
   .canvas-tiles-editor__toggle::before,
   .canvas-tiles-editor__button {
     transition: none;
