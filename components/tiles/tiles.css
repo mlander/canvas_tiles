@@ -9,21 +9,31 @@
 
 .canvas-tiles {
   display: grid;
+  gap: var(--canvas-tiles-gap);
   grid-auto-rows: minmax(4rem, auto);
-  /* Set on every grid, so a grid inside a tile does not take over the
-     content position of the grid around it. */
+  /* These are set on every grid, so a grid inside a tile does not take over
+     the settings of the grid around it. */
+  --canvas-tiles-gap: 0px;
   --canvas-tiles-align: flex-start;
+  --canvas-tiles-ratio: initial;
+  /* How wide one column is. The rules made for each layout set the number of
+     columns; the gaps between them come off the width of the grid. */
+  --canvas-tiles-col-width: calc(
+    (100cqi - (var(--canvas-tiles-cols) - 1) * var(--canvas-tiles-gap)) / var(--canvas-tiles-cols)
+  );
 }
-.canvas-tiles--gap-none { gap: 0; }
-.canvas-tiles--gap-small { gap: var(--canvas-tiles-gap-small, 0.5rem); }
-.canvas-tiles--gap-medium { gap: var(--canvas-tiles-gap-medium, 1.5rem); }
-.canvas-tiles--gap-large { gap: var(--canvas-tiles-gap-large, 3rem); }
+
+/* Gaps grow with the width of the grid, between a least and a most. A theme
+   sets a gap of its own with --canvas-tiles-gap-small, -medium or -large. */
+.canvas-tiles--gap-small { --canvas-tiles-gap: var(--canvas-tiles-gap-small, clamp(0.25rem, 1.5cqi, 0.5rem)); }
+.canvas-tiles--gap-medium { --canvas-tiles-gap: var(--canvas-tiles-gap-medium, clamp(0.75rem, 3cqi, 1.5rem)); }
+.canvas-tiles--gap-large { --canvas-tiles-gap: var(--canvas-tiles-gap-large, clamp(1rem, 6cqi, 3rem)); }
 
 /* A row gap of its own; without one the gap above applies to rows too. */
 .canvas-tiles--row-gap-none { row-gap: 0; }
-.canvas-tiles--row-gap-small { row-gap: var(--canvas-tiles-gap-small, 0.5rem); }
-.canvas-tiles--row-gap-medium { row-gap: var(--canvas-tiles-gap-medium, 1.5rem); }
-.canvas-tiles--row-gap-large { row-gap: var(--canvas-tiles-gap-large, 3rem); }
+.canvas-tiles--row-gap-small { row-gap: var(--canvas-tiles-gap-small, clamp(0.25rem, 1.5cqi, 0.5rem)); }
+.canvas-tiles--row-gap-medium { row-gap: var(--canvas-tiles-gap-medium, clamp(0.75rem, 3cqi, 1.5rem)); }
+.canvas-tiles--row-gap-large { row-gap: var(--canvas-tiles-gap-large, clamp(1rem, 6cqi, 3rem)); }
 
 /* Row height: as tall as the content, all as tall as the tallest row, or at
    least a height the theme can set. */
@@ -31,6 +41,19 @@
 .canvas-tiles--rows-small { grid-auto-rows: minmax(var(--canvas-tiles-row-small, 8rem), auto); }
 .canvas-tiles--rows-medium { grid-auto-rows: minmax(var(--canvas-tiles-row-medium, 16rem), auto); }
 .canvas-tiles--rows-large { grid-auto-rows: minmax(var(--canvas-tiles-row-large, 24rem), auto); }
+
+/* Tile shape: a row is at least as tall as the shape asks for the width of a
+   column, so a tile of one cell has that shape unless its content is taller.
+   Where as many columns as fit are shown the number of columns is unknown;
+   the tiles then take the shape themselves. */
+.canvas-tiles--rows-square { --canvas-tiles-ratio: 1; }
+.canvas-tiles--rows-4-3 { --canvas-tiles-ratio: 1.3333; }
+.canvas-tiles--rows-16-9 { --canvas-tiles-ratio: 1.7778; }
+.canvas-tiles--rows-square,
+.canvas-tiles--rows-4-3,
+.canvas-tiles--rows-16-9 {
+  grid-auto-rows: minmax(calc(var(--canvas-tiles-col-width) / var(--canvas-tiles-ratio)), auto);
+}
 
 /* Where content sits in a tile that is taller than its content. A tile
    follows by laying out its content with this value, as the Tile of this

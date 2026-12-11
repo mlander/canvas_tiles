@@ -10,7 +10,7 @@
   ]
 %}
 <div{{ attributes.addClass(grid.container) }}>
-  <div class="{{ classes|filter(c => c)|join(' ') }}">
+  <div class="{{ classes|filter(c => c)|join(' ') }}"{% if grid.swipes %} tabindex="0"{% endif %}>
     {% block tiles %}{% endblock %}
     {{ grid.style }}
   </div>

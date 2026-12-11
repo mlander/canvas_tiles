@@ -40,10 +40,12 @@ final class TilesExtension extends AbstractExtension {
    * @param mixed $value
    *   The layout string. Anything else falls back to the default layout.
    *
-   * @return array{class: string, style: \Drupal\Component\Render\MarkupInterface, container: string}
+   * @return array{class: string, style: \Drupal\Component\Render\MarkupInterface, container: string, swipes: bool}
    *   The scope class to put on the grid element, the style element holding
    *   the generated rules, and the class for an element around the grid. The
-   *   grid changes its layout by the width of that element.
+   *   grid changes its layout by the width of that element. "swipes" says
+   *   that the grid scrolls sideways at some width; the grid element then
+   *   needs tabindex="0" so the keyboard can scroll it.
    */
   public function grid(mixed $value): array {
     $layout = (is_string($value) ? Layout::parse($value) : NULL) ?? Layout::parse(Layout::DEFAULT);
@@ -54,7 +56,12 @@ final class TilesExtension extends AbstractExtension {
     // query with braces, angle brackets and semicolons removed, so it cannot
     // close the style element or inject markup.
     $style = Markup::create('<style>' . $layout->toCss($class, $breakpoints) . '</style>');
-    return ['class' => $class, 'style' => $style, 'container' => Layout::CONTAINER . '-container'];
+    return [
+      'class' => $class,
+      'style' => $style,
+      'container' => Layout::CONTAINER . '-container',
+      'swipes' => $layout->swipes(),
+    ];
   }
 
 }

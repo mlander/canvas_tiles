@@ -118,10 +118,10 @@ final class LayoutTest extends UnitTestCase {
   public function testCssPlain(): void {
     $layout = Layout::parse('t1 t2 | t3 t4');
     $this->assertInstanceOf(Layout::class, $layout);
-    $expected = '.g{grid-template-areas:"t1 t2" "t3 t4";grid-template-columns:repeat(2,minmax(0,1fr))}'
+    $expected = '.g{grid-template-areas:"t1 t2" "t3 t4";grid-template-columns:repeat(2,minmax(0,1fr));--canvas-tiles-cols:2}'
       . '.g>:nth-child(1){grid-area:t1}.g>:nth-child(2){grid-area:t2}'
       . '.g>:nth-child(3){grid-area:t3}.g>:nth-child(4){grid-area:t4}'
-      . '@container canvas-tiles (max-width: 40rem){.g{grid-template-areas:none;grid-template-columns:repeat(1,minmax(0,1fr))}'
+      . '@container canvas-tiles (max-width: 40rem){.g{grid-template-areas:none;grid-template-columns:repeat(1,minmax(0,1fr));--canvas-tiles-cols:1}'
       . '.g>:nth-child(n){grid-area:auto}}';
     $this->assertSame($expected, $layout->toCss('g', self::small()));
   }
@@ -132,7 +132,7 @@ final class LayoutTest extends UnitTestCase {
   public function testCssInherit(): void {
     $layout = Layout::parse('t1 t2 @small: inherit');
     $this->assertInstanceOf(Layout::class, $layout);
-    $expected = '.g{grid-template-areas:"t1 t2";grid-template-columns:repeat(2,minmax(0,1fr))}'
+    $expected = '.g{grid-template-areas:"t1 t2";grid-template-columns:repeat(2,minmax(0,1fr));--canvas-tiles-cols:2}'
       . '.g>:nth-child(1){grid-area:t1}.g>:nth-child(2){grid-area:t2}';
     $this->assertSame($expected, $layout->toCss('g', self::small()));
   }
@@ -147,12 +147,12 @@ final class LayoutTest extends UnitTestCase {
       ['name' => 'medium', 'mediaQuery' => '(max-width: 60rem)', 'columns' => NULL],
       ['name' => 'small', 'mediaQuery' => '(max-width: 40rem)', 'columns' => 1],
     ];
-    $expected = '.g{grid-template-areas:"t1 t1 t2" "t3 t4 t2";grid-template-columns:minmax(0,6fr) minmax(0,3fr) minmax(0,3fr)}'
+    $expected = '.g{grid-template-areas:"t1 t1 t2" "t3 t4 t2";grid-template-columns:minmax(0,6fr) minmax(0,3fr) minmax(0,3fr);--canvas-tiles-cols:3}'
       . '.g>:nth-child(1){grid-area:t1}.g>:nth-child(2){grid-area:t2}'
       . '.g>:nth-child(3){grid-area:t3}.g>:nth-child(4){grid-area:t4}'
-      . '@container canvas-tiles (max-width: 60rem){.g{grid-template-areas:none;grid-template-columns:repeat(2,minmax(0,1fr))}'
+      . '@container canvas-tiles (max-width: 60rem){.g{grid-template-areas:none;grid-template-columns:repeat(2,minmax(0,1fr));--canvas-tiles-cols:2}'
       . '.g>:nth-child(n){grid-area:auto}}'
-      . '@container canvas-tiles (max-width: 40rem){.g{grid-template-areas:"t2" "t1" "t3" "t4";grid-template-columns:repeat(1,minmax(0,1fr))}'
+      . '@container canvas-tiles (max-width: 40rem){.g{grid-template-areas:"t2" "t1" "t3" "t4";grid-template-columns:repeat(1,minmax(0,1fr));--canvas-tiles-cols:1}'
       . '.g>:nth-child(n){grid-area:auto}'
       . '.g>:nth-child(1){grid-area:t1}.g>:nth-child(2){grid-area:t2}'
       . '.g>:nth-child(3){grid-area:t3}.g>:nth-child(4){grid-area:t4}}';
@@ -169,9 +169,9 @@ final class LayoutTest extends UnitTestCase {
       ['name' => 'small', 'mediaQuery' => ' (max-width: 40rem) }; <b> ', 'columns' => 1],
       ['name' => 'wide', 'mediaQuery' => '{};<>', 'columns' => 1],
     ];
-    $expected = '.g{grid-template-areas:"t1";grid-template-columns:repeat(1,minmax(0,1fr))}'
+    $expected = '.g{grid-template-areas:"t1";grid-template-columns:repeat(1,minmax(0,1fr));--canvas-tiles-cols:1}'
       . '.g>:nth-child(1){grid-area:t1}'
-      . '@media (max-width: 40rem)  b{.g{grid-template-areas:none;grid-template-columns:repeat(1,minmax(0,1fr))}'
+      . '@media (max-width: 40rem)  b{.g{grid-template-areas:none;grid-template-columns:repeat(1,minmax(0,1fr));--canvas-tiles-cols:1}'
       . '.g>:nth-child(n){grid-area:auto}}';
     $this->assertSame($expected, $layout->toCss('g', $breakpoints));
   }
@@ -215,16 +215,61 @@ final class LayoutTest extends UnitTestCase {
     $this->assertNotNull($layout);
     $this->assertSame('t1 t2 t3 @medium: 2 @small: 1 reversed', $layout->normalized());
     // Both breakpoints apply to a narrow grid, so each one sets the order.
-    $expected = '.g{grid-template-areas:"t1 t2 t3";grid-template-columns:repeat(3,minmax(0,1fr))}'
+    $expected = '.g{grid-template-areas:"t1 t2 t3";grid-template-columns:repeat(3,minmax(0,1fr));--canvas-tiles-cols:3}'
       . '.g>:nth-child(1){grid-area:t1}.g>:nth-child(2){grid-area:t2}.g>:nth-child(3){grid-area:t3}'
-      . '@container canvas-tiles (max-width: 60rem){.g{grid-template-areas:none;grid-template-columns:repeat(2,minmax(0,1fr))}'
+      . '@container canvas-tiles (max-width: 60rem){.g{grid-template-areas:none;grid-template-columns:repeat(2,minmax(0,1fr));--canvas-tiles-cols:2}'
       . '.g>:nth-child(n){grid-area:auto;order:0}}'
-      . '@container canvas-tiles (max-width: 40rem){.g{grid-template-areas:none;grid-template-columns:repeat(1,minmax(0,1fr))}'
+      . '@container canvas-tiles (max-width: 40rem){.g{grid-template-areas:none;grid-template-columns:repeat(1,minmax(0,1fr));--canvas-tiles-cols:1}'
       . '.g>:nth-child(n){grid-area:auto;order:0}'
       . '.g>:nth-child(1){order:-1}.g>:nth-child(2){order:-2}.g>:nth-child(3){order:-3}}';
     $this->assertSame($expected, $layout->toCss('g', $breakpoints));
     // A number of columns that is out of range is dropped, reversed or not.
     $this->assertSame('t1 t2', Layout::parse('t1 t2 @small: 0 reversed')?->normalized());
+  }
+
+  /**
+   * Tests tiles that follow each other in as many columns as fit.
+   */
+  public function testAutoColumns(): void {
+    $breakpoints = [['name' => 'small', 'mediaQuery' => '(max-width: 40rem)', 'columns' => 1]];
+    $layout = Layout::parse('t1 t2 t3 @default: auto medium');
+    $this->assertNotNull($layout);
+    $this->assertSame('t1 t2 t3 @default: auto medium', $layout->normalized());
+    $this->assertFalse($layout->swipes());
+    // The tiles adapt on their own, so the single column the breakpoint
+    // comes with is not applied.
+    $expected = '.g{grid-template-areas:none;'
+      . 'grid-template-columns:repeat(auto-fit,minmax(min(100%,var(--canvas-tiles-fit-medium,16rem)),1fr));'
+      . '--canvas-tiles-cols:initial}'
+      . '.g>*{aspect-ratio:var(--canvas-tiles-ratio,auto)}';
+    $this->assertSame($expected, $layout->toCss('g', $breakpoints));
+    $this->assertSame('t1 t2', Layout::parse('t1 t2 @small: auto huge')?->normalized());
+  }
+
+  /**
+   * Tests a breakpoint that shows the tiles as one row to swipe through.
+   */
+  public function testSwipeRow(): void {
+    $breakpoints = [
+      ['name' => 'medium', 'mediaQuery' => '(max-width: 60rem)', 'columns' => NULL],
+      ['name' => 'small', 'mediaQuery' => '(max-width: 40rem)', 'columns' => NULL],
+    ];
+    $layout = Layout::parse('t1 t2 @medium: swipe @small: 1');
+    $this->assertNotNull($layout);
+    $this->assertSame('t1 t2 @medium: swipe @small: 1', $layout->normalized());
+    $this->assertTrue($layout->swipes());
+    // Both breakpoints apply to a narrow grid, so the second undoes the row.
+    $expected = '.g{grid-template-areas:"t1 t2";grid-template-columns:repeat(2,minmax(0,1fr));--canvas-tiles-cols:2}'
+      . '.g>:nth-child(1){grid-area:t1}.g>:nth-child(2){grid-area:t2}'
+      . '@container canvas-tiles (max-width: 60rem){.g{grid-template-areas:none;grid-template-columns:none;'
+      . 'grid-auto-flow:column;grid-auto-columns:var(--canvas-tiles-swipe-width,80%);overflow-x:auto;'
+      . 'scroll-snap-type:x mandatory;overscroll-behavior-x:contain;--canvas-tiles-cols:1.25}'
+      . '.g>:nth-child(n){grid-area:auto;scroll-snap-align:start}}'
+      . '@container canvas-tiles (max-width: 40rem){.g{grid-template-areas:none;'
+      . 'grid-template-columns:repeat(1,minmax(0,1fr));--canvas-tiles-cols:1;'
+      . 'grid-auto-flow:row;grid-auto-columns:auto;overflow-x:visible;scroll-snap-type:none}'
+      . '.g>:nth-child(n){grid-area:auto;scroll-snap-align:none}}';
+    $this->assertSame($expected, $layout->toCss('g', $breakpoints));
   }
 
 }

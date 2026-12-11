@@ -36,6 +36,27 @@ final class Layout {
   public const CONTAINER = 'canvas-tiles';
 
   /**
+   * The name that stands for "at every width" where breakpoints are named.
+   *
+   * A layout can say there that its tiles follow each other in order, in
+   * place of the arrangement. A breakpoint of a theme cannot have this name.
+   */
+  public const ALWAYS = 'default';
+
+  /**
+   * The least widths of a column where as many columns as fit are shown.
+   *
+   * Each is the fallback of a CSS variable a theme can set:
+   * --canvas-tiles-fit-small, -medium and -large.
+   */
+  private const FIT = ['small' => '12rem', 'medium' => '16rem', 'large' => '24rem'];
+
+  /**
+   * What undoes a row to swipe through on the grid element.
+   */
+  private const NO_SWIPE = ';grid-auto-flow:row;grid-auto-columns:auto;overflow-x:visible;scroll-snap-type:none';
+
+  /**
    * The largest number of columns a layout may have.
    */
   private const MAX_COLUMNS = 12;
@@ -99,11 +120,22 @@ final class Layout {
       $text = match ($override['type']) {
         'columns' => $override['columns'] . (empty($override['reversed']) ? '' : ' reversed'),
         'arrangement' => self::serializeArrangement($override['arrangement']),
+        'auto' => 'auto ' . $override['size'],
+        'swipe' => 'swipe',
         default => 'inherit',
       };
       $parts[] = '@' . $name . ': ' . $text;
     }
     return implode(' ', $parts);
+  }
+
+  /**
+   * Tells whether the tiles are shown as a row to swipe through anywhere.
+   *
+   * A grid that scrolls sideways has to be reachable with the keyboard.
+   */
+  public function swipes(): bool {
+    return $this->uses(static fn (array $override): bool => $override['type'] === 'swipe');
   }
 
   /**
@@ -139,13 +171,22 @@ final class Layout {
    */
   public function toCss(string $scope, array $breakpoints): string {
     $selector = '.' . $scope;
-    $css = $selector . '{' . self::gridDeclarations($this->base) . '}';
-    $css .= self::placements($selector, $this->base);
-    $reverses = (bool) array_filter($this->overrides, static fn (array $override): bool => !empty($override['reversed']));
+    // Several breakpoints can apply at once, so what one of them sets on the
+    // tiles the others have to undo. Only what this layout uses is undone.
+    $uses = [
+      'reversed' => $this->uses(static fn (array $override): bool => !empty($override['reversed'])),
+      'auto' => $this->uses(static fn (array $override): bool => $override['type'] === 'auto'),
+      'swipe' => $this->uses(static fn (array $override): bool => $override['type'] === 'swipe'),
+    ];
+    $always = $this->overrides[self::ALWAYS] ?? NULL;
+    $flows = $always !== NULL && in_array($always['type'], ['columns', 'auto', 'swipe'], TRUE);
+    $css = $flows
+      ? $this->flowRules($selector, $always, NULL)
+      : $selector . '{' . self::gridDeclarations($this->base) . '}' . self::placements($selector, $this->base);
 
     foreach ($breakpoints as $breakpoint) {
       $media = self::cleanQuery($breakpoint['mediaQuery']);
-      if ($media === '') {
+      if ($media === '' || $breakpoint['name'] === self::ALWAYS) {
         continue;
       }
       // A condition on a width is measured on the grid, anything else on the
@@ -153,31 +194,108 @@ final class Layout {
       $width = self::widthCondition($breakpoint['mediaQuery']);
       $rule = $width === NULL ? '@media ' . $media : '@container ' . self::CONTAINER . ' ' . $width;
       $override = $this->overrides[$breakpoint['name']] ?? NULL;
-      if ($override === NULL && is_int($breakpoint['columns'] ?? NULL)) {
+      // The number of columns a breakpoint comes with is for arrangements;
+      // tiles that follow each other adapt on their own.
+      if ($override === NULL && !$flows && is_int($breakpoint['columns'] ?? NULL)) {
         $override = ['type' => 'columns', 'columns' => $breakpoint['columns']];
       }
       if ($override === NULL || $override['type'] === 'inherit') {
         continue;
       }
-      // Where one breakpoint reverses the order, the others have to undo it:
-      // several breakpoints can apply at once.
-      $reset = $selector . '>:nth-child(n){grid-area:auto' . ($reverses ? ';order:0' : '') . '}';
-      if ($override['type'] === 'columns') {
-        $order = '';
-        if (!empty($override['reversed'])) {
-          foreach (self::tileNumbers($this->base) as $number) {
-            $order .= $selector . '>:nth-child(' . $number . '){order:-' . $number . '}';
-          }
-        }
-        $css .= $rule . '{' . $selector
-          . '{grid-template-areas:none;grid-template-columns:repeat(' . $override['columns'] . ',minmax(0,1fr))}'
-          . $reset . $order . '}';
+      if ($override['type'] !== 'arrangement') {
+        $css .= $rule . '{' . $this->flowRules($selector, $override, $uses) . '}';
         continue;
       }
-      $css .= $rule . '{' . $selector . '{' . self::gridDeclarations($override['arrangement']) . '}'
-        . $reset . self::placements($selector, $override['arrangement']) . '}';
+      $css .= $rule . '{' . $selector . '{' . self::gridDeclarations($override['arrangement'])
+        . ($uses['swipe'] ? self::NO_SWIPE : '') . '}'
+        . self::itemReset($selector, 'arrangement', $uses)
+        . self::placements($selector, $override['arrangement']) . '}';
     }
     return $css;
+  }
+
+  /**
+   * Tells whether any part of this layout matches.
+   *
+   * @param callable(array): bool $test
+   *   A test for one override.
+   */
+  private function uses(callable $test): bool {
+    return (bool) array_filter($this->overrides, $test);
+  }
+
+  /**
+   * Builds the rules for tiles that follow each other in order.
+   *
+   * @param string $selector
+   *   The selector of the grid.
+   * @param array $override
+   *   An override of the type "columns", "auto" or "swipe".
+   * @param array<string, bool>|null $uses
+   *   What the layout uses and a breakpoint therefore has to undo, or NULL
+   *   for rules that apply at every width.
+   *
+   * @return string
+   *   The rules.
+   */
+  private function flowRules(string $selector, array $override, ?array $uses): string {
+    // --canvas-tiles-cols lets a style sheet work out how wide a column is.
+    // A row to swipe through shows a tile and a quarter; where as many
+    // columns as fit are shown the number is unknown.
+    $grid = match ($override['type']) {
+      'auto' => 'grid-template-columns:repeat(auto-fit,minmax(min(100%,var(--canvas-tiles-fit-' . $override['size']
+        . ',' . self::FIT[$override['size']] . ')),1fr));--canvas-tiles-cols:initial',
+      'swipe' => 'grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:var(--canvas-tiles-swipe-width,80%)'
+        . ';overflow-x:auto;scroll-snap-type:x mandatory;overscroll-behavior-x:contain;--canvas-tiles-cols:1.25',
+      default => 'grid-template-columns:repeat(' . $override['columns'] . ',minmax(0,1fr));--canvas-tiles-cols:'
+        . $override['columns'],
+    };
+    if ($uses !== NULL && $uses['swipe'] && $override['type'] !== 'swipe') {
+      $grid .= self::NO_SWIPE;
+    }
+    $css = $selector . '{grid-template-areas:none;' . $grid . '}';
+    if ($uses !== NULL) {
+      $css .= self::itemReset($selector, $override['type'], $uses);
+    }
+    elseif ($override['type'] === 'auto') {
+      $css .= $selector . '>*{aspect-ratio:var(--canvas-tiles-ratio,auto)}';
+    }
+    elseif ($override['type'] === 'swipe') {
+      $css .= $selector . '>*{scroll-snap-align:start}';
+    }
+    if (!empty($override['reversed'])) {
+      foreach (self::tileNumbers($this->base) as $number) {
+        $css .= $selector . '>:nth-child(' . $number . '){order:-' . $number . '}';
+      }
+    }
+    return $css;
+  }
+
+  /**
+   * Builds the rule that takes every tile out of its place at a breakpoint.
+   *
+   * @param string $selector
+   *   The selector of the grid.
+   * @param string $type
+   *   The type of the override the rule belongs to.
+   * @param array<string, bool> $uses
+   *   What the layout uses.
+   *
+   * @return string
+   *   The rule.
+   */
+  private static function itemReset(string $selector, string $type, array $uses): string {
+    $css = 'grid-area:auto';
+    if ($uses['reversed']) {
+      $css .= ';order:0';
+    }
+    if ($uses['auto']) {
+      $css .= ';aspect-ratio:' . ($type === 'auto' ? 'var(--canvas-tiles-ratio,auto)' : 'auto');
+    }
+    if ($uses['swipe']) {
+      $css .= ';scroll-snap-align:' . ($type === 'swipe' ? 'start' : 'none');
+    }
+    return $selector . '>:nth-child(n){' . $css . '}';
   }
 
   /**
@@ -227,6 +345,12 @@ final class Layout {
     $text = trim($text);
     if ($text === 'inherit') {
       return ['type' => 'inherit'];
+    }
+    if ($text === 'swipe') {
+      return ['type' => 'swipe'];
+    }
+    if (preg_match('/^auto (small|medium|large)$/', $text, $match)) {
+      return ['type' => 'auto', 'size' => $match[1]];
     }
     if (preg_match('/^([0-9]{1,2})( reversed)?$/', $text, $match)) {
       $columns = (int) $match[1];
@@ -364,7 +488,8 @@ final class Layout {
     else {
       $columns = implode(' ', array_map(static fn(int $width): string => 'minmax(0,' . $width . 'fr)', $arrangement['widths']));
     }
-    return 'grid-template-areas:' . $areas . ';grid-template-columns:' . $columns;
+    return 'grid-template-areas:' . $areas . ';grid-template-columns:' . $columns
+      . ';--canvas-tiles-cols:' . count($arrangement['rows'][0]);
   }
 
   /**

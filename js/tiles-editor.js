@@ -86,7 +86,8 @@
      * @return {Array<{name: string, label: string, mediaQuery: string, columns: ?number, measure: string}>}
      */
     function breakpoints() {
-      return settings().breakpoints || [];
+      // One name is taken: it stands for every width.
+      return (settings().breakpoints || []).filter((point) => point.name !== Model.ALWAYS);
     }
 
     /* ---- Canvas store access ------------------------------------------ */
@@ -938,10 +939,26 @@
       const [tab, setTabState] = React.useState(() => tabs.get(name) || '');
       const point = points.find((p) => p.name === tab) || null;
       const stored = point ? layout.overrides[point.name] : null;
-      const fallback = point && point.columns ? { kind: 'columns', columns: point.columns } : { kind: 'inherit' };
-      const override = point ? (stored || fallback) : null;
-      const custom = !!override && override.kind === 'custom';
-      const editable = !point || custom;
+      // In place of the arrangement the tiles can follow each other at every
+      // width, in as many columns as fit. A breakpoint that comes with a
+      // number of columns then has nothing to correct.
+      const always = layout.overrides[Model.ALWAYS];
+      const flowing = !!always && always.kind === 'auto';
+      const fallback = point && point.columns && !flowing
+        ? { kind: 'columns', columns: point.columns }
+        : { kind: 'inherit' };
+      let override = null;
+      if (point) {
+        override = stored || fallback;
+      }
+      else if (flowing) {
+        override = always;
+      }
+      const custom = !!point && override.kind === 'custom';
+      const editable = point ? custom : !flowing;
+      // Tiles that simply follow each other need no picture.
+      const pictured = !override || override.kind === 'custom' || override.kind === 'columns'
+        || (override.kind === 'inherit' && !flowing);
       let model = base;
       if (custom) {
         model = override.model;
@@ -1125,6 +1142,36 @@
         }
       };
 
+      /** Lets the tiles follow each other at every width, or arranges them. */
+      const setAlways = (next) => {
+        const overrides = Object.assign({}, layout.overrides);
+        if (next) {
+          overrides[Model.ALWAYS] = next;
+        }
+        else {
+          delete overrides[Model.ALWAYS];
+        }
+        save({ base, overrides }, identity(base), null);
+      };
+
+      /** Adds a tile at the end, or takes the last one away. */
+      const changeTiles = (delta) => {
+        const froms = [];
+        for (let n = 1; n <= total + Math.min(delta, 0); n++) {
+          froms.push(n);
+        }
+        if (delta > 0) {
+          froms.push(0);
+        }
+        const next = Model.follow(layout, froms);
+        if (next) {
+          save(next, {
+            tiles: froms.map((from) => ({ from, absorb: [] })),
+            removed: delta < 0 ? [total] : [],
+          }, null);
+        }
+      };
+
       const setMode = (kind) => {
         if (kind === override.kind) {
           return;
@@ -1132,7 +1179,13 @@
         if (kind === 'inherit') {
           // A breakpoint with a layout of its own needs to be told to stay
           // with the default.
-          setOverride(point.columns ? { kind: 'inherit' } : null, null);
+          setOverride(point.columns && !flowing ? { kind: 'inherit' } : null, null);
+        }
+        else if (kind === 'auto') {
+          setOverride({ kind: 'auto', size: 'medium' }, null);
+        }
+        else if (kind === 'swipe') {
+          setOverride({ kind: 'swipe' }, null);
         }
         else if (kind === 'columns') {
           setOverride({ kind: 'columns', columns: point.columns || 1 }, null);
@@ -1521,9 +1574,10 @@
       const tabBar = points.length > 0 && h('div', {
         className: 'canvas-tiles-editor__tabs', role: 'tablist', 'aria-label': 'Screen size',
       }, [{ name: '', label: 'Default' }].concat(points).map(function (p) {
-        const o = p.name
-          ? (layout.overrides[p.name] || (p.columns ? { kind: 'columns', columns: p.columns } : null))
-          : null;
+        let o = flowing ? always : null;
+        if (p.name) {
+          o = layout.overrides[p.name] || (p.columns && !flowing ? { kind: 'columns', columns: p.columns } : null);
+        }
         const active = (point ? point.name : '') === p.name;
         // What the breakpoint does, in a word or two after its name.
         let does = '';
@@ -1532,6 +1586,12 @@
         }
         else if (o && o.kind === 'custom') {
           does = 'own layout';
+        }
+        else if (o && o.kind === 'auto') {
+          does = 'as many as fit';
+        }
+        else if (o && o.kind === 'swipe') {
+          does = 'swipe row';
         }
         return h('button', {
           key: p.name || 'default',
@@ -1574,27 +1634,57 @@
           onClick: () => inColumns(override.columns, !override.reversed),
         }, 'Reversed')
       );
-      const choice = (kind, label, extra) => h('div', {
-        key: kind,
-        className: 'canvas-tiles-editor__choice' + (override.kind === kind ? ' is-chosen' : ''),
-      },
-        h('button', {
-          type: 'button',
-          role: 'radio',
-          'aria-checked': override.kind === kind ? 'true' : 'false',
-          className: 'canvas-tiles-editor__radio',
-          onClick: () => setMode(kind),
-        }, label),
-        extra
+      const menu = (label, chosen, options, onChange) => h('select', {
+        className: 'canvas-tiles-editor__select',
+        'aria-label': label,
+        value: chosen,
+        onChange: (e) => onChange(e.target.value),
+      }, options.map((option) => h('option', { key: option[0], value: option[0] }, option[1])));
+      const sizes = [['small', 'narrow'], ['medium', 'medium'], ['large', 'wide']];
+      const fitControls = (size, onChange) => h('div', { className: 'canvas-tiles-editor__controls' },
+        h('span', null, 'Each column at least'),
+        menu('Least width of a column', size, sizes, onChange)
       );
+      const flowNote = 'The tiles follow each other in order. The preview shows how many fit side by side.';
       const sentence = point ? describe(point) : '';
-      const choices = point && h('div', { className: 'canvas-tiles-editor__when' },
+      const choices = point ? h('div', { className: 'canvas-tiles-editor__when' },
         h('p', { className: 'canvas-tiles-editor__sentence' }, sentence),
-        h('div', { className: 'canvas-tiles-editor__choices', role: 'radiogroup', 'aria-label': sentence },
-          choice('inherit', 'the default layout'),
-          choice('columns', stepper ? 'tiles in' : 'tiles in order, in columns', stepper),
-          choice('custom', 'a layout of its own')
-        )
+        menu(sentence, override.kind, [
+          ['inherit', flowing ? 'the default: as many columns as fit' : 'the default layout'],
+          ['columns', 'tiles in columns'],
+          ['auto', 'as many columns as fit'],
+          ['swipe', 'one row to swipe through'],
+          ['custom', 'a layout of its own'],
+        ], setMode),
+        override.kind === 'columns' && h('div', { className: 'canvas-tiles-editor__controls' }, stepper),
+        override.kind === 'auto' && fitControls(override.size, (size) => setOverride({ kind: 'auto', size }, null)),
+        override.kind === 'auto' && h('p', { className: 'canvas-tiles-editor__note' }, flowNote),
+        override.kind === 'swipe' && h('p', { className: 'canvas-tiles-editor__note' },
+          'The tiles sit side by side and scroll sideways. One tile and the start of the next are in view.')
+      ) : h('div', { className: 'canvas-tiles-editor__when' },
+        menu('How the tiles are laid out', flowing ? 'auto' : 'grid', [
+          ['grid', 'Tiles arranged in a grid'],
+          ['auto', 'Tiles in as many columns as fit'],
+        ], (kind) => setAlways(kind === 'auto' ? { kind: 'auto', size: 'medium' } : null)),
+        flowing && fitControls(always.size, (size) => setAlways({ kind: 'auto', size })),
+        flowing && h('div', { className: 'canvas-tiles-editor__controls' },
+          h('span', { className: 'canvas-tiles-editor__stepper' },
+            h('button', {
+              type: 'button', className: 'canvas-tiles-editor__button', 'aria-label': 'Remove the last tile',
+              disabled: total <= 1 || kids[total - 1] === '1',
+              title: kids[total - 1] === '1'
+                ? 'Tile ' + total + ' has content. Empty it first, or delete it on the page.'
+                : 'Remove the last tile',
+              onClick: () => changeTiles(-1),
+            }, '−'),
+            h('span', { 'aria-live': 'polite' }, plural(total, 'tile')),
+            h('button', {
+              type: 'button', className: 'canvas-tiles-editor__button', 'aria-label': 'Add a tile',
+              title: 'Add a tile', onClick: () => changeTiles(1),
+            }, '+')
+          )
+        ),
+        flowing && h('p', { className: 'canvas-tiles-editor__note' }, flowNote)
       );
 
       const diagram = h('div', {
@@ -1732,7 +1822,7 @@
         ),
         presetError && h('p', { className: 'canvas-tiles-editor__note canvas-tiles-editor__note--error', role: 'alert' },
           presetError),
-        h('div', { className: 'canvas-tiles-editor__frame' },
+        pictured && h('div', { className: 'canvas-tiles-editor__frame' },
           editable && colCount > minCols && h('div', {
             className: 'canvas-tiles-editor__rail canvas-tiles-editor__rail--cols',
             style: { gridTemplateColumns: tracks },
@@ -1759,7 +1849,7 @@
             onClick: () => commit(addRow, null),
           }, '+')
         ),
-        h('p', { className: 'canvas-tiles-editor__count' },
+        !(flowing && !point) && h('p', { className: 'canvas-tiles-editor__count' },
           plural(total, 'tile'),
           withContent > 0 && h('span', { className: 'canvas-tiles-editor__legend' },
             h('span', { className: 'canvas-tiles-editor__dot', 'aria-hidden': 'true' }),

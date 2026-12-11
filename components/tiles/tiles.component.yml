@@ -52,12 +52,18 @@ props:
         - small
         - medium
         - large
+        - square
+        - 4-3
+        - 16-9
       meta:enum:
         auto: Fit the content
         equal: All rows as tall as the tallest
         small: At least small
         medium: At least medium
         large: At least large
+        square: Square tiles
+        4-3: Tiles of 4 by 3
+        16-9: Tiles of 16 by 9
       examples:
         - auto
     align:

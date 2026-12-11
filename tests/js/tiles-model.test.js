@@ -444,6 +444,12 @@ test('flow, orderDiffers and emptyCells', () => {
   assert.deepStrictEqual(reversed.overrides.small, { kind: 'columns', columns: 1, reversed: true });
   assert.deepStrictEqual(reversed.overrides.medium, { kind: 'columns', columns: 2 });
   assert.strictEqual(M.serializeLayout(reversed), 't1 t2 @small: 1 reversed @medium: 2');
+  // As many columns as fit, and one row to swipe through.
+  const flowing = M.parseLayout('t1 t2 @default: auto medium @small: swipe @medium: auto huge');
+  assert.deepStrictEqual(flowing.overrides[M.ALWAYS], { kind: 'auto', size: 'medium' });
+  assert.deepStrictEqual(flowing.overrides.small, { kind: 'swipe' });
+  assert.strictEqual(flowing.overrides.medium, undefined);
+  assert.strictEqual(M.serializeLayout(flowing), 't1 t2 @default: auto medium @small: swipe');
   assert.strictEqual(M.orderDiffers(p('t1 t2 | t3 t4')), false);
   assert.strictEqual(M.orderDiffers(p('t2 t1 | t3 t4')), true);
   assert.strictEqual(M.orderDiffers(p('t1 t3 | t1 t4')), false);

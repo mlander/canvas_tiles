@@ -4,7 +4,7 @@
   {% if heading %}
     <h2 class="tiles-section__heading">{{ heading }}</h2>
   {% endif %}
-  <div class="canvas-tiles tiles-section__grid tiles-section__grid--{{ spacing|default('roomy') }} {{ grid.class }}">
+  <div class="canvas-tiles tiles-section__grid tiles-section__grid--{{ spacing|default('roomy') }} {{ grid.class }}"{% if grid.swipes %} tabindex="0"{% endif %}>
     {% block tiles %}{% endblock %}
     {{ grid.style }}
   </div>

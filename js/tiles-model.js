@@ -34,6 +34,8 @@
   'use strict';
 
   const MAX_COLUMNS = 12;
+  // The name that stands for "at every width" where breakpoints are named.
+  const ALWAYS = 'default';
   const DEFAULT = 't1 t2 | t3 t4';
   const TOKEN_PATTERN = /^t[1-9][0-9]*$/;
   const WIDTH_PATTERN = /^[1-9][0-9]*$/;
@@ -192,6 +194,12 @@
       if (value === 'inherit') {
         overrides[match[1]] = { kind: 'inherit' };
       }
+      else if (value === 'swipe') {
+        overrides[match[1]] = { kind: 'swipe' };
+      }
+      else if (/^auto (small|medium|large)$/.test(value)) {
+        overrides[match[1]] = { kind: 'auto', size: value.slice(5) };
+      }
       else if (/^[0-9]+( reversed)?$/.test(value)) {
         const columns = parseInt(value, 10);
         if (columns >= 1 && columns <= MAX_COLUMNS) {
@@ -220,6 +228,12 @@
       }
       else if (o.kind === 'custom') {
         value = serialize(o.model);
+      }
+      else if (o.kind === 'auto') {
+        value = 'auto ' + o.size;
+      }
+      else if (o.kind === 'swipe') {
+        value = 'swipe';
       }
       return str + ' @' + name + ': ' + value;
     }, serialize(layout.base));
@@ -706,7 +720,7 @@
   }
 
   return {
-    MAX_COLUMNS, DEFAULT, PRESETS,
+    MAX_COLUMNS, ALWAYS, DEFAULT, PRESETS,
     parse, serialize, parseLayout, serializeLayout, isValid, tiles, count,
     expandRect, canonical, emptyCells,
     merge, canSplit, split, addRow, addColumn, removeRow, removeColumn,

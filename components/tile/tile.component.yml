@@ -5,7 +5,13 @@ group: Layout
 description: 'One tile of a Tiles grid. Holds any components.'
 props:
   type: object
-  properties: {}
+  properties:
+    sticky:
+      type: boolean
+      title: Stay in view while the page scrolls
+      description: 'For a tile next to a taller one: it stays on screen until the taller tile has passed.'
+      examples:
+        - false
 slots:
   content:
     title: Content

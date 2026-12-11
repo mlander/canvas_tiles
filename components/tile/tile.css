@@ -4,3 +4,11 @@
   flex-direction: column;
   justify-content: var(--canvas-tiles-align, flex-start);
 }
+
+/* A tile that stays in view while a taller tile next to it scrolls past. It
+   is only as tall as its content, or there would be nothing to scroll. */
+.canvas-tile--sticky {
+  position: sticky;
+  top: var(--canvas-tiles-sticky-top, 1rem);
+  align-self: start;
+}
