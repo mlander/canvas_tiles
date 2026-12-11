@@ -10,9 +10,31 @@
 .canvas-tiles {
   display: grid;
   grid-auto-rows: minmax(4rem, auto);
+  /* Set on every grid, so a grid inside a tile does not take over the
+     content position of the grid around it. */
+  --canvas-tiles-align: flex-start;
 }
 .canvas-tiles--gap-none { gap: 0; }
 .canvas-tiles--gap-small { gap: var(--canvas-tiles-gap-small, 0.5rem); }
 .canvas-tiles--gap-medium { gap: var(--canvas-tiles-gap-medium, 1.5rem); }
 .canvas-tiles--gap-large { gap: var(--canvas-tiles-gap-large, 3rem); }
+
+/* A row gap of its own; without one the gap above applies to rows too. */
+.canvas-tiles--row-gap-none { row-gap: 0; }
+.canvas-tiles--row-gap-small { row-gap: var(--canvas-tiles-gap-small, 0.5rem); }
+.canvas-tiles--row-gap-medium { row-gap: var(--canvas-tiles-gap-medium, 1.5rem); }
+.canvas-tiles--row-gap-large { row-gap: var(--canvas-tiles-gap-large, 3rem); }
+
+/* Row height: as tall as the content, all as tall as the tallest row, or at
+   least a height the theme can set. */
+.canvas-tiles--rows-equal { grid-auto-rows: minmax(4rem, 1fr); }
+.canvas-tiles--rows-small { grid-auto-rows: minmax(var(--canvas-tiles-row-small, 8rem), auto); }
+.canvas-tiles--rows-medium { grid-auto-rows: minmax(var(--canvas-tiles-row-medium, 16rem), auto); }
+.canvas-tiles--rows-large { grid-auto-rows: minmax(var(--canvas-tiles-row-large, 24rem), auto); }
+
+/* Where content sits in a tile that is taller than its content. A tile
+   follows by laying out its content with this value, as the Tile of this
+   module does. */
+.canvas-tiles--align-center { --canvas-tiles-align: center; }
+.canvas-tiles--align-bottom { --canvas-tiles-align: flex-end; }
 .canvas-tiles > * { min-width: 0; }

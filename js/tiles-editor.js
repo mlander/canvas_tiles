@@ -145,11 +145,12 @@
      *
      * @return {Array<{prop: string, slot: string, units: number, tile: ?string,
      *   columns: {min: number, max: number}, rows: {min: number, max: ?number},
-     *   column_width: {min: number}}>}
+     *   column_width: {min: number},
+     *   presets: ?Array<{label: string, layout: string}>}>}
      *   Per grid: its layout prop, the slot holding its tiles, the units its
      *   column widths snap to, the type of its tiles, how many columns and
-     *   rows its default layout may have and how narrow a column may get, in
-     *   units.
+     *   rows its default layout may have, how narrow a column may get, in
+     *   units, and the presets it offers in place of the built-in ones.
      */
     function gridsOf(node) {
       const declared = (settings().grids || {})[typeOf(node)];
@@ -165,6 +166,7 @@
         columns: { min: 1, max: 6 },
         rows: { min: 1, max: null },
         column_width: { min: 2 },
+        presets: null,
       }];
     }
 
@@ -945,7 +947,7 @@
         model = override.model;
       }
       else if (override && override.kind === 'columns') {
-        model = Model.flow(total, override.columns);
+        model = Model.flow(total, override.columns, override.reversed);
       }
 
       // A column border being dragged shows its result before it is saved.
@@ -1136,7 +1138,7 @@
           setOverride({ kind: 'columns', columns: point.columns || 1 }, null);
         }
         else {
-          const start = override.kind === 'columns' ? Model.flow(total, override.columns) : base;
+          const start = override.kind === 'columns' ? Model.flow(total, override.columns, override.reversed) : base;
           setOverride({ kind: 'custom', model: start }, null);
         }
       };
@@ -1287,10 +1289,19 @@
       const addCol = colCount < maxCols ? Model.addColumn(model, least) : null;
       const addColTitle = addCol ? 'Add column' : 'This grid has at most ' + plural(maxCols, 'column');
       const addRowTitle = addRow ? 'Add row' : 'This grid has at most ' + plural(maxRows, 'row');
-      const presets = Model.PRESETS.filter(function (preset) {
-        const rows = Model.parse(preset.areas).rows;
-        return fits(rows[0].length, rows.length);
-      });
+      // A preset is a whole layout. The grid offers the ones its layout prop
+      // lists, else the ones of this module, as far as they are within its
+      // limits.
+      const asPreset = function (id, label, text) {
+        const parsed = Model.parseLayout(text);
+        return parsed && { id, label, parsed, areas: Model.serialize(parsed.base) };
+      };
+      const fitting = (preset) => !!preset
+        && fits(preset.parsed.base.rows[0].length, preset.parsed.base.rows.length);
+      const presets = (info.presets
+        ? info.presets.map((preset, i) => asPreset('own-' + i, preset.label, preset.layout))
+        : Model.PRESETS.map((preset) => asPreset(preset.id, preset.label, preset.areas))
+      ).filter(fitting);
 
       const single = picked.length === 1 && selected.length === 1 ? picked[0] : null;
       const merged = rect ? Model.merge(model, rect) : null;
@@ -1341,15 +1352,17 @@
       // Saved presets hold a whole layout: the default arrangement and what
       // the breakpoints do. Only those within the limits of this grid show.
       const canSave = !!settings().canSavePresets;
-      const savedHere = saved().map(function (preset) {
-        const parsed = Model.parseLayout(preset.layout);
-        return parsed && { id: preset.id, label: preset.label, parsed, areas: Model.serialize(parsed.base) };
-      }).filter((preset) => preset && fits(preset.parsed.base.rows[0].length, preset.parsed.base.rows.length));
+      const savedHere = saved().map((preset) => asPreset(preset.id, preset.label, preset.layout)).filter(fitting);
       const currentLayout = Model.serializeLayout(layout);
-      const applySaved = (preset) => {
+      const setsBreakpoints = (preset) => Object.keys(preset.parsed.overrides).length > 0;
+      const isCurrent = (preset) => (setsBreakpoints(preset) && !point
+        ? Model.serializeLayout(preset.parsed) === currentLayout
+        : Model.serialize(model) === preset.areas);
+      const applyPreset = (preset) => {
         const change = Model.applyPreset(model, preset.areas);
-        if (point) {
-          // A breakpoint takes the arrangement only.
+        if (point || !setsBreakpoints(preset)) {
+          // A breakpoint takes the arrangement only. A preset that says
+          // nothing about breakpoints leaves them as they are.
           commit(change, null);
         }
         else if (change) {
@@ -1458,7 +1471,7 @@
         note('preview')('The preview shows the ' + (shows ? shows.label : 'Default')
           + ' layout now. Change the width of the preview to see this one.');
       }
-      if (custom && Model.orderDiffers(model)) {
+      if ((custom && Model.orderDiffers(model)) || (override && override.kind === 'columns' && override.reversed)) {
         note('order')('The order on screen differs from the tile numbers. Screen readers and the Tab key'
           + ' follow the tile numbers.');
       }
@@ -1515,7 +1528,7 @@
         // What the breakpoint does, in a word or two after its name.
         let does = '';
         if (o && o.kind === 'columns') {
-          does = plural(o.columns, 'column');
+          does = plural(o.columns, 'column') + (o.reversed ? ', reversed' : '');
         }
         else if (o && o.kind === 'custom') {
           does = 'own layout';
@@ -1532,18 +1545,34 @@
       }));
 
       // What a breakpoint does, as a sentence with three ways to finish it.
+      const inColumns = (columns, reversed) => {
+        const next = { kind: 'columns', columns };
+        if (reversed) {
+          next.reversed = true;
+        }
+        setOverride(next, null);
+      };
       const stepper = override && override.kind === 'columns' && h('span', { className: 'canvas-tiles-editor__stepper' },
         h('button', {
           type: 'button', className: 'canvas-tiles-editor__button', 'aria-label': 'Fewer columns',
           disabled: override.columns <= 1,
-          onClick: () => setOverride({ kind: 'columns', columns: override.columns - 1 }, null),
+          onClick: () => inColumns(override.columns - 1, override.reversed),
         }, '−'),
         h('span', { 'aria-live': 'polite' }, override.columns === 1 ? '1 column' : override.columns + ' columns'),
         h('button', {
           type: 'button', className: 'canvas-tiles-editor__button', 'aria-label': 'More columns',
           disabled: override.columns >= maxCols,
-          onClick: () => setOverride({ kind: 'columns', columns: override.columns + 1 }, null),
-        }, '+')
+          onClick: () => inColumns(override.columns + 1, override.reversed),
+        }, '+'),
+        // The last tile first: for a picture that should come before its text.
+        h('button', {
+          type: 'button',
+          role: 'switch',
+          'aria-checked': override.reversed ? 'true' : 'false',
+          className: 'canvas-tiles-editor__button canvas-tiles-editor__switch',
+          title: 'Show the last tile first',
+          onClick: () => inColumns(override.columns, !override.reversed),
+        }, 'Reversed')
       );
       const choice = (kind, label, extra) => h('div', {
         key: kind,
@@ -1563,7 +1592,7 @@
         h('p', { className: 'canvas-tiles-editor__sentence' }, sentence),
         h('div', { className: 'canvas-tiles-editor__choices', role: 'radiogroup', 'aria-label': sentence },
           choice('inherit', 'the default layout'),
-          choice('columns', stepper ? 'tiles in order, in' : 'tiles in order, in columns', stepper),
+          choice('columns', stepper ? 'tiles in' : 'tiles in order, in columns', stepper),
           choice('custom', 'a layout of its own')
         )
       );
@@ -1646,23 +1675,19 @@
           className: 'canvas-tiles-editor__presets', role: 'group', 'aria-label': 'Layout presets',
         },
           presets.map((p) => h(Preset, {
-            key: p.label,
+            key: p.id,
             preset: p,
-            pressed: Model.serialize(model) === p.areas,
-            onPick: (areas) => commit(Model.applyPreset(model, areas), null),
+            pressed: isCurrent(p),
+            onPick: () => applyPreset(p),
           }))
         ),
         hasPresets && showPresets && savedHere.length > 0 && h('ul', {
           className: 'canvas-tiles-editor__saved', 'aria-label': 'Saved presets',
         },
           savedHere.map((p) => h('li', { key: p.id, className: 'canvas-tiles-editor__saved-item' },
-            h(Preset, {
-              preset: p,
-              pressed: Model.serializeLayout(p.parsed) === currentLayout,
-              onPick: () => applySaved(p),
-            }),
+            h(Preset, { preset: p, pressed: isCurrent(p), onPick: () => applyPreset(p) }),
             h('button', {
-              type: 'button', className: 'canvas-tiles-editor__saved-name', onClick: () => applySaved(p),
+              type: 'button', className: 'canvas-tiles-editor__saved-name', onClick: () => applyPreset(p),
             }, p.label),
             canSave && h('button', {
               type: 'button',

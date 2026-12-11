@@ -1,0 +1,6 @@
+/* The content of a tile is stacked, and placed where its grid says. */
+.canvas-tile {
+  display: flex;
+  flex-direction: column;
+  justify-content: var(--canvas-tiles-align, flex-start);
+}

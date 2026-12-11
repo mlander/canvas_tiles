@@ -97,7 +97,7 @@ final class Layout {
     $parts = [self::serializeArrangement($this->base)];
     foreach ($this->overrides as $name => $override) {
       $text = match ($override['type']) {
-        'columns' => (string) $override['columns'],
+        'columns' => $override['columns'] . (empty($override['reversed']) ? '' : ' reversed'),
         'arrangement' => self::serializeArrangement($override['arrangement']),
         default => 'inherit',
       };
@@ -141,6 +141,7 @@ final class Layout {
     $selector = '.' . $scope;
     $css = $selector . '{' . self::gridDeclarations($this->base) . '}';
     $css .= self::placements($selector, $this->base);
+    $reverses = (bool) array_filter($this->overrides, static fn (array $override): bool => !empty($override['reversed']));
 
     foreach ($breakpoints as $breakpoint) {
       $media = self::cleanQuery($breakpoint['mediaQuery']);
@@ -158,11 +159,19 @@ final class Layout {
       if ($override === NULL || $override['type'] === 'inherit') {
         continue;
       }
-      $reset = $selector . '>:nth-child(n){grid-area:auto}';
+      // Where one breakpoint reverses the order, the others have to undo it:
+      // several breakpoints can apply at once.
+      $reset = $selector . '>:nth-child(n){grid-area:auto' . ($reverses ? ';order:0' : '') . '}';
       if ($override['type'] === 'columns') {
+        $order = '';
+        if (!empty($override['reversed'])) {
+          foreach (self::tileNumbers($this->base) as $number) {
+            $order .= $selector . '>:nth-child(' . $number . '){order:-' . $number . '}';
+          }
+        }
         $css .= $rule . '{' . $selector
           . '{grid-template-areas:none;grid-template-columns:repeat(' . $override['columns'] . ',minmax(0,1fr))}'
-          . $reset . '}';
+          . $reset . $order . '}';
         continue;
       }
       $css .= $rule . '{' . $selector . '{' . self::gridDeclarations($override['arrangement']) . '}'
@@ -219,9 +228,12 @@ final class Layout {
     if ($text === 'inherit') {
       return ['type' => 'inherit'];
     }
-    if (preg_match('/^[0-9]{1,2}$/', $text)) {
-      $columns = (int) $text;
-      return $columns >= 1 && $columns <= self::MAX_COLUMNS ? ['type' => 'columns', 'columns' => $columns] : NULL;
+    if (preg_match('/^([0-9]{1,2})( reversed)?$/', $text, $match)) {
+      $columns = (int) $match[1];
+      if ($columns < 1 || $columns > self::MAX_COLUMNS) {
+        return NULL;
+      }
+      return ['type' => 'columns', 'columns' => $columns, 'reversed' => isset($match[2])];
     }
     $arrangement = self::parseArrangement($text);
     return $arrangement === NULL ? NULL : ['type' => 'arrangement', 'arrangement' => $arrangement];
@@ -367,6 +379,23 @@ final class Layout {
    *   The rules, in ascending tile order.
    */
   private static function placements(string $selector, array $arrangement): string {
+    $css = '';
+    foreach (self::tileNumbers($arrangement) as $number) {
+      $css .= $selector . '>:nth-child(' . $number . '){grid-area:t' . $number . '}';
+    }
+    return $css;
+  }
+
+  /**
+   * Lists the tiles of an arrangement.
+   *
+   * @param array $arrangement
+   *   An arrangement as parsed.
+   *
+   * @return list<int>
+   *   The tile numbers, lowest first.
+   */
+  private static function tileNumbers(array $arrangement): array {
     $numbers = [];
     foreach ($arrangement['rows'] as $row) {
       foreach ($row as $cell) {
@@ -376,11 +405,7 @@ final class Layout {
       }
     }
     ksort($numbers);
-    $css = '';
-    foreach (array_keys($numbers) as $number) {
-      $css .= $selector . '>:nth-child(' . $number . '){grid-area:t' . $number . '}';
-    }
-    return $css;
+    return array_keys($numbers);
   }
 
 }

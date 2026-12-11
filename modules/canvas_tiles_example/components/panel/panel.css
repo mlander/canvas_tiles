@@ -1,4 +1,9 @@
+/* A tile of a theme follows the content position of its grid by using the
+   same value as the Tile of the module. */
 .tiles-panel {
+  display: flex;
+  flex-direction: column;
+  justify-content: var(--canvas-tiles-align, flex-start);
   border-radius: 0.5rem;
 }
 

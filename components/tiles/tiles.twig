@@ -1,6 +1,16 @@
 {% set grid = canvas_tiles(areas) %}
+{%
+  set classes = [
+    'canvas-tiles',
+    'canvas-tiles--gap-' ~ (gap|default('medium')),
+    row_gap ? 'canvas-tiles--row-gap-' ~ row_gap,
+    'canvas-tiles--rows-' ~ (row_height|default('auto')),
+    'canvas-tiles--align-' ~ (align|default('top')),
+    grid.class,
+  ]
+%}
 <div{{ attributes.addClass(grid.container) }}>
-  <div class="canvas-tiles canvas-tiles--gap-{{ gap|default('medium') }} {{ grid.class }}">
+  <div class="{{ classes|filter(c => c)|join(' ') }}">
     {% block tiles %}{% endblock %}
     {{ grid.style }}
   </div>

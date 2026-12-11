@@ -192,10 +192,13 @@
       if (value === 'inherit') {
         overrides[match[1]] = { kind: 'inherit' };
       }
-      else if (/^[0-9]+$/.test(value)) {
+      else if (/^[0-9]+( reversed)?$/.test(value)) {
         const columns = parseInt(value, 10);
         if (columns >= 1 && columns <= MAX_COLUMNS) {
           overrides[match[1]] = { kind: 'columns', columns };
+          if (/reversed$/.test(value)) {
+            overrides[match[1]].reversed = true;
+          }
         }
       }
       else {
@@ -213,7 +216,7 @@
       const o = layout.overrides[name];
       let value = 'inherit';
       if (o.kind === 'columns') {
-        value = String(o.columns);
+        value = String(o.columns) + (o.reversed ? ' reversed' : '');
       }
       else if (o.kind === 'custom') {
         value = serialize(o.model);
@@ -676,11 +679,19 @@
     return rows.some((row) => row.some((n) => n !== 0)) ? build(rows, change.model.cols) : null;
   }
 
-  /** Tiles 1..total in order, in rows of the given number of columns. */
-  function flow(total, columns) {
+  /**
+   * Tiles 1..total in rows of the given number of columns: in order, or with
+   * the last tile first when reversed.
+   */
+  function flow(total, columns, reversed) {
     const rows = [];
     for (let n = 1; n <= total; n += columns) {
-      rows.push(Array.from({ length: columns }, (_, i) => (n + i <= total ? n + i : 0)));
+      rows.push(Array.from({ length: columns }, function (_, i) {
+        if (n + i > total) {
+          return 0;
+        }
+        return reversed ? total + 1 - (n + i) : n + i;
+      }));
     }
     return { rows };
   }

@@ -29,6 +29,51 @@ props:
         large: Large
       examples:
         - medium
+    row_gap:
+      type: string
+      title: Row gap
+      description: 'The space between rows. Leave empty to use the gap.'
+      enum:
+        - none
+        - small
+        - medium
+        - large
+      meta:enum:
+        none: None
+        small: Small
+        medium: Medium
+        large: Large
+    row_height:
+      type: string
+      title: Row height
+      enum:
+        - auto
+        - equal
+        - small
+        - medium
+        - large
+      meta:enum:
+        auto: Fit the content
+        equal: All rows as tall as the tallest
+        small: At least small
+        medium: At least medium
+        large: At least large
+      examples:
+        - auto
+    align:
+      type: string
+      title: Content position
+      description: 'Where the content sits in a tile that is taller than its content.'
+      enum:
+        - top
+        - center
+        - bottom
+      meta:enum:
+        top: Top
+        center: Middle
+        bottom: Bottom
+      examples:
+        - top
 slots:
   tiles:
     title: Tiles

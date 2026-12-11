@@ -271,6 +271,16 @@
   padding: 2px var(--space-2, 8px);
 }
 
+/* An option that is on is filled. */
+.canvas-tiles-editor__switch[aria-checked="true"] {
+  color: #fff;
+  background: var(--accent-9, #3e63dd);
+}
+
+.canvas-tiles-editor__switch[aria-checked="true"]:hover:not(:disabled) {
+  background: var(--accent-10, #3358d4);
+}
+
 /* Frame: remove rails above/left, add buttons right/below the diagram. */
 .canvas-tiles-editor__frame {
   display: grid;

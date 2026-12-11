@@ -59,6 +59,8 @@ final class LayoutTypeTest extends UnitTestCase {
     $this->assertNotSame('', $pattern);
     $this->assertSame(1, \preg_match('{' . $pattern . '}', Layout::DEFAULT));
     $this->assertSame(1, \preg_match('{' . $pattern . '}', 't1 t1 t2 | t3 t4 t2 / 6 3 3 @medium: 2 @small: inherit'));
+    $this->assertSame(1, \preg_match('{' . $pattern . '}', 't1 t2 @small: 1 reversed @medium: 2'));
+    $this->assertSame(0, \preg_match('{' . $pattern . '}', 't1 t2 @small: reversed'));
     $this->assertSame(0, \preg_match('{' . $pattern . '}', 't1 t2 |'));
   }
 

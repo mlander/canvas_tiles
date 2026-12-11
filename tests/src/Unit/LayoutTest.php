@@ -203,4 +203,28 @@ final class LayoutTest extends UnitTestCase {
     $this->assertStringContainsString('@container canvas-tiles (max-width: 40rem){.g{', $css);
   }
 
+  /**
+   * Tests a breakpoint that shows the tiles in reverse order.
+   */
+  public function testReversedColumns(): void {
+    $breakpoints = [
+      ['name' => 'medium', 'mediaQuery' => '(max-width: 60rem)', 'columns' => NULL],
+      ['name' => 'small', 'mediaQuery' => '(max-width: 40rem)', 'columns' => NULL],
+    ];
+    $layout = Layout::parse('t1 t2 t3 @medium: 2 @small: 1 reversed');
+    $this->assertNotNull($layout);
+    $this->assertSame('t1 t2 t3 @medium: 2 @small: 1 reversed', $layout->normalized());
+    // Both breakpoints apply to a narrow grid, so each one sets the order.
+    $expected = '.g{grid-template-areas:"t1 t2 t3";grid-template-columns:repeat(3,minmax(0,1fr))}'
+      . '.g>:nth-child(1){grid-area:t1}.g>:nth-child(2){grid-area:t2}.g>:nth-child(3){grid-area:t3}'
+      . '@container canvas-tiles (max-width: 60rem){.g{grid-template-areas:none;grid-template-columns:repeat(2,minmax(0,1fr))}'
+      . '.g>:nth-child(n){grid-area:auto;order:0}}'
+      . '@container canvas-tiles (max-width: 40rem){.g{grid-template-areas:none;grid-template-columns:repeat(1,minmax(0,1fr))}'
+      . '.g>:nth-child(n){grid-area:auto;order:0}'
+      . '.g>:nth-child(1){order:-1}.g>:nth-child(2){order:-2}.g>:nth-child(3){order:-3}}';
+    $this->assertSame($expected, $layout->toCss('g', $breakpoints));
+    // A number of columns that is out of range is dropped, reversed or not.
+    $this->assertSame('t1 t2', Layout::parse('t1 t2 @small: 0 reversed')?->normalized());
+  }
+
 }

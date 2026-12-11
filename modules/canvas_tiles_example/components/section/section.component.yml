@@ -28,6 +28,11 @@ props:
         units: 6
         columns: { max: 4 }
         rows: { max: 2 }
+        # This grid offers its own presets in place of the built-in ones.
+        presets:
+          - { label: 'Three', layout: 't1 t2 t3' }
+          - { label: 'Feature and two', layout: 't1 t1 t2 | t1 t1 t3' }
+          - { label: 'Pair, picture first when narrow', layout: 't1 t2 @small: 1 reversed' }
     spacing:
       type: string
       title: Spacing

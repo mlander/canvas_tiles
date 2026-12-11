@@ -437,6 +437,13 @@ test('swap in the default arrangement reorders the tiles', () => {
 test('flow, orderDiffers and emptyCells', () => {
   assert.strictEqual(s(M.flow(5, 2)), 't1 t2 | t3 t4 | t5 .');
   assert.strictEqual(s(M.flow(3, 1)), 't1 | t2 | t3');
+  // Reversed, the last tile comes first.
+  assert.strictEqual(s(M.flow(5, 2, true)), 't5 t4 | t3 t2 | t1 .');
+  assert.strictEqual(s(M.flow(3, 1, true)), 't3 | t2 | t1');
+  const reversed = M.parseLayout('t1 t2 @small: 1 reversed @medium: 2');
+  assert.deepStrictEqual(reversed.overrides.small, { kind: 'columns', columns: 1, reversed: true });
+  assert.deepStrictEqual(reversed.overrides.medium, { kind: 'columns', columns: 2 });
+  assert.strictEqual(M.serializeLayout(reversed), 't1 t2 @small: 1 reversed @medium: 2');
   assert.strictEqual(M.orderDiffers(p('t1 t2 | t3 t4')), false);
   assert.strictEqual(M.orderDiffers(p('t2 t1 | t3 t4')), true);
   assert.strictEqual(M.orderDiffers(p('t1 t3 | t1 t4')), false);

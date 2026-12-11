@@ -8,6 +8,7 @@ use Drupal\canvas\Plugin\Canvas\ComponentSource\SingleDirectoryComponent;
 use Drupal\canvas\PropExpressions\StructuredData\FieldTypePropExpression;
 use Drupal\canvas\PropShape\CandidateStorablePropShape;
 use Drupal\canvas_tiles\Breakpoints;
+use Drupal\canvas_tiles\Layout;
 use Drupal\canvas_tiles\LayoutType;
 use Drupal\canvas_tiles\Presets;
 use Drupal\Core\Hook\Attribute\Hook;
@@ -112,6 +113,11 @@ final class CanvasTilesHooks {
    *         # The narrowest a column can be made, in units; a sixth of the
    *         # units when left out. This also limits how many columns fit.
    *         column_width: { min: 2 }
+   *         # The layouts offered as presets, in place of the ones of this
+   *         # module. A layout may say what the breakpoints do.
+   *         presets:
+   *           - { label: 'Feature', layout: 't1 t1 t2 | t3 t4 t2 / 6 3 3' }
+   *           - { label: 'Pair', layout: 't1 t2 @small: 1 reversed' }
    *         # How many columns and rows the default layout may have.
    *         columns: { min: 2, max: 4 }
    *         rows: { max: 3 }
@@ -185,7 +191,7 @@ final class CanvasTilesHooks {
    * @param int $position
    *   How many layout props of the component come before this one.
    *
-   * @return array{prop: string, slot: string, units: int, tile: string|null, columns: array{min: int, max: int}, rows: array{min: int, max: int|null}, column_width: array{min: int}}
+   * @return array{prop: string, slot: string, units: int, tile: string|null, columns: array{min: int, max: int}, rows: array{min: int, max: int|null}, column_width: array{min: int}, presets: list<array{label: string, layout: string}>|null}
    *   The settings, complete and within bounds.
    */
   private function gridSettings(string $prop, array $config, array $slots, int $position): array {
@@ -200,6 +206,18 @@ final class CanvasTilesHooks {
     $widest_least = \intdiv($units, $min_columns);
     $least = $number($config['column_width']['min'] ?? NULL, 1, $widest_least)
       ?? \max(1, \min($widest_least, \intdiv($units, 6)));
+    // Presets of its own replace the built-in ones; invalid ones are left out.
+    $presets = NULL;
+    if (\is_array($config['presets'] ?? NULL)) {
+      $presets = [];
+      foreach ($config['presets'] as $preset) {
+        $label = \is_array($preset) ? ($preset['label'] ?? NULL) : NULL;
+        $layout = \is_array($preset) && \is_string($preset['layout'] ?? NULL) ? Layout::parse($preset['layout']) : NULL;
+        if (\is_string($label) && $label !== '' && $layout !== NULL) {
+          $presets[] = ['label' => $label, 'layout' => $layout->normalized()];
+        }
+      }
+    }
     // No more columns than fit at the least width.
     $most_columns = \min(12, \intdiv($units, $least));
     return [
@@ -216,6 +234,7 @@ final class CanvasTilesHooks {
         'max' => $number($config['rows']['max'] ?? NULL, $min_rows, 1000),
       ],
       'column_width' => ['min' => $least],
+      'presets' => $presets,
     ];
   }
 

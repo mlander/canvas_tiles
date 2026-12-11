@@ -2,9 +2,9 @@
   "$defs": {
     "layout": {
       "title": "Tiles layout",
-      "$comment": "An arrangement of tiles: rows separated by ' | ', cells by a space, each cell t<number> or '.' for an empty cell. Column widths may follow after ' / '. Then one ' @<breakpoint>: ' part per breakpoint, holding another arrangement, a number of columns, or 'inherit'. The pattern checks the format; Drupal\\canvas_tiles\\Layout also checks that every tile is a rectangle.",
+      "$comment": "An arrangement of tiles: rows separated by ' | ', cells by a space, each cell t<number> or '.' for an empty cell. Column widths may follow after ' / '. Then one ' @<breakpoint>: ' part per breakpoint, holding another arrangement, a number of columns (followed by ' reversed' to show the last tile first), or 'inherit'. The pattern checks the format; Drupal\\canvas_tiles\\Layout also checks that every tile is a rectangle.",
       "type": "string",
-      "pattern": "^(t[1-9][0-9]*|\\.)( (t[1-9][0-9]*|\\.))*( \\| (t[1-9][0-9]*|\\.)( (t[1-9][0-9]*|\\.))*)*( / [1-9][0-9]*( [1-9][0-9]*)*)?( @[a-z0-9_]+: ((t[1-9][0-9]*|\\.)( (t[1-9][0-9]*|\\.))*( \\| (t[1-9][0-9]*|\\.)( (t[1-9][0-9]*|\\.))*)*( / [1-9][0-9]*( [1-9][0-9]*)*)?|[1-9][0-9]?|inherit))*$"
+      "pattern": "^(t[1-9][0-9]*|\\.)( (t[1-9][0-9]*|\\.))*( \\| (t[1-9][0-9]*|\\.)( (t[1-9][0-9]*|\\.))*)*( / [1-9][0-9]*( [1-9][0-9]*)*)?( @[a-z0-9_]+: ((t[1-9][0-9]*|\\.)( (t[1-9][0-9]*|\\.))*( \\| (t[1-9][0-9]*|\\.)( (t[1-9][0-9]*|\\.))*)*( / [1-9][0-9]*( [1-9][0-9]*)*)?|[1-9][0-9]?( reversed)?|inherit))*$"
     }
   }
 }
