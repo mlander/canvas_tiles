@@ -8,6 +8,7 @@ use Drupal\canvas\Plugin\Canvas\ComponentSource\SingleDirectoryComponent;
 use Drupal\canvas\PropExpressions\StructuredData\FieldTypePropExpression;
 use Drupal\canvas\PropShape\CandidateStorablePropShape;
 use Drupal\canvas_tiles\Breakpoints;
+use Drupal\canvas_tiles\LayoutType;
 use Drupal\Core\Hook\Attribute\Hook;
 use Drupal\Core\Theme\ComponentPluginManager;
 
@@ -15,11 +16,6 @@ use Drupal\Core\Theme\ComponentPluginManager;
  * Wires the Tiles layout prop to its grid editor in the Canvas UI.
  */
 final class CanvasTilesHooks {
-
-  /**
-   * The prop type of a Tiles layout, defined in schema.json of this module.
-   */
-  public const LAYOUT_TYPE = 'json-schema-definitions://canvas_tiles.module/layout';
 
   public function __construct(
     private readonly ComponentPluginManager $componentPluginManager,
@@ -32,10 +28,14 @@ final class CanvasTilesHooks {
    * A prop of the Tiles layout type is stored as plain text of any length and
    * edited with the grid editor widget. Canvas has no storage of its own for
    * a string with a pattern, so without this the prop could not be used.
+   *
+   * A layout prop that carries grid settings reaches this hook as its own
+   * shape, settings included, without the reference to the type. It is
+   * recognised by the pattern of the type.
    */
   #[Hook('canvas_storable_prop_shape_alter')]
   public function storablePropShapeAlter(CandidateStorablePropShape $storable_prop_shape): void {
-    if (($storable_prop_shape->shape->schema['$ref'] ?? NULL) === self::LAYOUT_TYPE) {
+    if (LayoutType::matches($storable_prop_shape->shape->schema)) {
       $storable_prop_shape->fieldTypeProp = new FieldTypePropExpression('string_long', 'value');
       $storable_prop_shape->fieldWidget = 'canvas_tiles_areas';
     }
@@ -85,13 +85,16 @@ final class CanvasTilesHooks {
    * @endcode
    *
    * A component may have several such props, one per slot. Everything else
-   * about a grid is optional and set per layout prop:
+   * about a grid is optional and set on its layout prop:
    *
    * @code
-   * thirdPartySettings:
-   *   canvas_tiles:
-   *     grids:
-   *       layout:
+   * props:
+   *   properties:
+   *     layout:
+   *       type: string
+   *       $ref: json-schema-definitions://canvas_tiles.module/layout
+   *       examples: ['t1 t2 t3']
+   *       x-canvas-tiles:
    *         # The slot that holds the tiles. Without it the layout props take
    *         # the slots in order.
    *         slot: tiles
@@ -140,12 +143,8 @@ final class CanvasTilesHooks {
       $component_id = SingleDirectoryComponent::convertMachineNameToId($plugin_id);
       $taken = 0;
       foreach ($definition['props']['properties'] ?? [] as $prop_name => $prop) {
-        // By now the reference to the type is resolved: the definition of the
-        // type is merged into the prop and its address is kept as the ID.
-        $type = \is_array($prop) ? ($prop['$ref'] ?? $prop['$id'] ?? $prop['id'] ?? NULL) : NULL;
-        if ($type === self::LAYOUT_TYPE) {
-          $grid = $config['grids'][$prop_name] ?? [];
-          $grids[$component_id][] = $this->gridSettings((string) $prop_name, \is_array($grid) ? $grid : [], $slots, $taken);
+        if (\is_array($prop) && LayoutType::matches($prop)) {
+          $grids[$component_id][] = $this->gridSettings((string) $prop_name, LayoutType::settings($prop), $slots, $taken);
           $taken++;
         }
       }
@@ -170,7 +169,7 @@ final class CanvasTilesHooks {
    * @param string $prop
    *   The name of the layout prop.
    * @param array $config
-   *   What the component says about this grid.
+   *   The settings the layout prop carries.
    * @param list<string> $slots
    *   The slot names of the component.
    * @param int $position

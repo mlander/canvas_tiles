@@ -21,6 +21,14 @@ props:
       $ref: json-schema-definitions://canvas_tiles.module/layout
       examples:
         - 't1 t2 t3'
+      # This grid is made of Panel tiles, has one to four columns and at most
+      # two rows, and its column widths snap to sixths.
+      x-canvas-tiles:
+        slot: tiles
+        tile: 'canvas_tiles_example:panel'
+        units: 6
+        columns: { max: 4 }
+        rows: { max: 2 }
     spacing:
       type: string
       title: Spacing
@@ -40,14 +48,3 @@ slots:
 libraryOverrides:
   dependencies:
     - core/components.canvas_tiles--tiles
-# This grid is made of Panel tiles, has one to four columns and at most two
-# rows, and its column widths snap to sixths.
-thirdPartySettings:
-  canvas_tiles:
-    grids:
-      layout:
-        slot: tiles
-        tile: 'canvas_tiles_example:panel'
-        units: 6
-        columns: { max: 4 }
-        rows: { max: 2 }

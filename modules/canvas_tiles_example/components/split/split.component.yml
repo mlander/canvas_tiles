@@ -15,12 +15,19 @@ props:
       $ref: json-schema-definitions://canvas_tiles.module/layout
       examples:
         - 't1 t2'
+      # Each layout prop names the slot that holds its tiles.
+      x-canvas-tiles:
+        slot: main
     aside_layout:
       type: string
       title: Aside layout
       $ref: json-schema-definitions://canvas_tiles.module/layout
       examples:
         - 't1 | t2'
+      # The aside is a single column.
+      x-canvas-tiles:
+        slot: aside
+        columns: { max: 1 }
 slots:
   main:
     title: Main
@@ -29,12 +36,3 @@ slots:
 libraryOverrides:
   dependencies:
     - core/components.canvas_tiles--tiles
-# Each layout prop has a slot of its own. The aside is a single column.
-thirdPartySettings:
-  canvas_tiles:
-    grids:
-      main_layout:
-        slot: main
-      aside_layout:
-        slot: aside
-        columns: { max: 1 }
