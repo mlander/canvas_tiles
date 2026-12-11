@@ -461,6 +461,23 @@ final class LayoutTest extends UnitTestCase {
   }
 
   /**
+   * Tests the rows of a shape and the row as tall as its content.
+   */
+  public function testCssRowShapesAndContent(): void {
+    $layout = Layout::parse('t1 | t2 | t3 | t4 | t5 / square landscape wide auto .');
+    $this->assertInstanceOf(Layout::class, $layout);
+    $this->assertSame('t1 | t2 | t3 | t4 | t5 / square landscape wide auto .', $layout->normalized());
+    $expected = 'grid-template-rows:minmax(calc(var(--canvas-tiles-col-width) / 1),auto) '
+      . 'minmax(calc(var(--canvas-tiles-col-width) / 1.3333),auto) '
+      . 'minmax(calc(var(--canvas-tiles-col-width) / 1.7778),auto) '
+      . 'minmax(4rem,auto) var(--canvas-tiles-row,minmax(4rem,auto));';
+    $this->assertStringContainsString($expected, $layout->toCss('g', []));
+    // A grid cannot give these names a height of its own.
+    $own = ['square' => '1rem', 'auto' => '2rem', 'wide' => '3rem', 'landscape' => '4rem'];
+    $this->assertStringContainsString($expected, $layout->toCss('g', [], Layout::COLUMN, $own));
+  }
+
+  /**
    * Tests that the rows come after the columns and before the column count.
    */
   public function testCssRowHeightsAfterWidths(): void {
@@ -637,6 +654,10 @@ final class LayoutTest extends UnitTestCase {
     $this->assertTrue(Layout::parse('t1 t2 @small: t2 t1 / large')?->hasRowHeights(TRUE));
     $this->assertTrue(Layout::parse('t1 t2 @small: t2 t1 / equal')?->hasRowHeights());
     $this->assertFalse(Layout::parse('t1 t2 @small: t2 t1 / equal')?->hasRowHeights(TRUE));
+    // A shape and the height of the content need no name from the grid.
+    $this->assertTrue(Layout::parse('t1 t2 | t3 t4 / square auto')?->hasRowHeights());
+    $this->assertFalse(Layout::parse('t1 t2 | t3 t4 / square auto')?->hasRowHeights(TRUE));
+    $this->assertFalse(Layout::parse('t1 t2 | t3 t4 / landscape wide')?->hasRowHeights(TRUE));
     // Dots are no heights.
     $this->assertFalse(Layout::parse('t1 t2 | t3 t4 / . .')?->hasRowHeights());
     $this->assertFalse(Layout::parse('t1 t2 | t3 t4 / 6 3')?->hasRowHeights());

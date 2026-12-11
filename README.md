@@ -21,8 +21,9 @@ Experimental. It needs Drupal 11.3 and Drupal Canvas, and does not patch Canvas.
 - **Canvas keeps working as usual.** Deleting, duplicating or dropping a
   component in a grid by hand keeps the grid in order, and one Undo reverts it.
 
-- **A height per row**: as tall as its content, as tall as the tallest row, or
-  at least short, medium or tall. Set under the diagram, one line per row.
+- **A height per row**: the same as the grid, as tall as its content, as tall
+  as the tallest row, at least short, medium or tall, or a tile shape. Set
+  under the diagram, one line per row.
 
 The `Tiles` component also has a gap, a row gap, a tile shape (none, square,
 4 by 3 or 16 by 9) and a content position (top,
@@ -226,18 +227,21 @@ An editor can give a row a height of its own. Without `least` the choices are
 short, medium and tall (8rem, 16rem, 24rem). With `least` the grid offers its
 own list and no others. The rules are those of the fixed column widths:
 
-- The same names are allowed. `equal` is taken: it stands for a row as tall as
-  the tallest row set to equal.
+- The same names are allowed. Five are taken: `equal` (a row as tall as the
+  tallest row set to equal), `auto` (a row as tall as its content) and the
+  shapes `square`, `landscape` (4 by 3) and `wide` (16 by 9).
 - The height is a number with `rem`, `em`, `px`, `vh`, `svh` or `dvh`.
-- A layout stores the name. A name that is removed shows as a row as tall as
-  its content.
+- A layout stores the name. A name that is removed shows as a row that
+  follows the grid.
 - Each height is the fallback of a CSS variable, `--canvas-tiles-row-<name>`.
 - A height is the least a row gets. A row grows when its content is taller.
 
 A row without a height of its own takes `--canvas-tiles-row`, which is
-`minmax(4rem, auto)` unless a style sheet sets it. The tile shapes of the
-`Tiles` component set it, so a shape and row heights work together: the shape
-applies to the rows the layout says nothing about.
+`minmax(4rem, auto)` unless a style sheet sets it. The tile shape of the
+`Tiles` component sets it: the shape on the grid is the default for all rows,
+and a height or shape on a row replaces it for that row. The shape on the grid
+is also the only one that applies where a layout has no rows to list: tiles in
+a number of columns, as many columns as fit, and a row to swipe through.
 
 ### Classes for a grid of your own
 
@@ -309,9 +313,10 @@ t1 t1 t2 | t3 t4 t2 / 6 3:fit 3 @medium: 2 @small: 1 reversed
   number may carry `:fit` (as wide as its content) or `:` and the name of a
   fixed width: `small`, `medium`, `large`, or a name the layout prop lists.
 - **Row heights** may follow after another ` / `, one per row: `.` for a row
-  as tall as its content, `equal` for a row as tall as the tallest row set to
-  equal, or the name of a least height: `small`, `medium`, `large`, or a name
-  the layout prop lists. Widths start with a digit and heights never do, so
+  that follows the grid, `auto` for a row as tall as its content, `equal` for
+  a row as tall as the tallest row set to equal, a shape (`square`,
+  `landscape`, `wide`), or the name of a least height: `small`, `medium`,
+  `large`, or a name the layout prop lists. Widths start with a digit and heights never do, so
   either can be left out: `t1 t2 | t3 t4 / large .`.
 - **A part per breakpoint** may follow: ` @<name>: ` (the name in lower case
   letters, digits and `_`, starting with a letter) and then one of

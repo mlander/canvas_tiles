@@ -73,7 +73,7 @@ final class GridSettings {
    *   The heights, in the order the prop lists them.
    */
   public static function rowHeights(array $config): array {
-    return self::sizes($config['row_height']['least'] ?? NULL, 'height', Layout::ROW, self::ROW_LABELS, [Layout::EQUAL], 'rem|em|px|vh|svh|dvh');
+    return self::sizes($config['row_height']['least'] ?? NULL, 'height', Layout::ROW, self::ROW_LABELS, Layout::ROW_WORDS, 'rem|em|px|vh|svh|dvh');
   }
 
   /**

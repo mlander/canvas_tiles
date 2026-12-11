@@ -90,6 +90,26 @@ final class Layout {
   public const EQUAL = 'equal';
 
   /**
+   * The height of a row that is as tall as its content, whatever the grid
+   * sets for its rows.
+   */
+  public const CONTENT = 'auto';
+
+  /**
+   * The shapes a row can give its tiles: how many times wider than tall.
+   *
+   * A row of a shape is at least as tall as a column is wide, divided by
+   * this number. The style sheet of the Tiles component uses the same
+   * numbers for the shape of a whole grid.
+   */
+  public const SHAPES = ['square' => '1', 'landscape' => '1.3333', 'wide' => '1.7778'];
+
+  /**
+   * The row heights with a meaning of their own: a grid cannot name these.
+   */
+  public const ROW_WORDS = [self::EQUAL, self::CONTENT, 'square', 'landscape', 'wide'];
+
+  /**
    * The height of a row that has none of its own.
    *
    * A style sheet sets --canvas-tiles-row for all such rows of a grid, as the
@@ -232,13 +252,14 @@ final class Layout {
    * Tells whether a row of this layout has a height of its own.
    *
    * @param bool $named
-   *   TRUE to only count the heights a grid names, not rows of equal height.
+   *   TRUE to only count the heights a grid names, not the heights with a
+   *   meaning of their own: equal rows, the height of the content, a shape.
    *
    * @return bool
    *   TRUE when a row carries a height.
    */
   public function hasRowHeights(bool $named = FALSE): bool {
-    $skip = $named ? ['', self::EQUAL] : [''];
+    $skip = $named ? ['', ...self::ROW_WORDS] : [''];
     $tall = static fn (?array $arrangement): bool => array_diff($arrangement['heights'] ?? [], $skip) !== [];
     if ($tall($this->base)) {
       return TRUE;
@@ -673,6 +694,9 @@ final class Layout {
       foreach ($arrangement['heights'] as $height) {
         $tracks[] = match (TRUE) {
           $height === self::EQUAL => 'minmax(4rem,1fr)',
+          $height === self::CONTENT => 'minmax(4rem,auto)',
+          isset(self::SHAPES[$height]) => 'minmax(calc(var(--canvas-tiles-col-width) / '
+            . self::SHAPES[$height] . '),auto)',
           // A name the grid does not know (any more) is a row like any other.
           $height === '' || !isset($heights[$height]) => self::PLAIN_ROW,
           default => 'minmax(var(--canvas-tiles-row-' . $height . ',' . $heights[$height] . '),auto)',

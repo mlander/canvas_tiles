@@ -1616,22 +1616,32 @@
       // The least heights this grid offers: its own, or short, medium, tall.
       const leastHeights = (info.row_height && info.row_height.least)
         || Object.keys(tallWords).map((size) => ({ name: size, label: tallWords[size] }));
-      const heightWords = { '': 'content' };
+      // A row without a height of its own follows the grid: as tall as its
+      // content, or the tile shape set on the grid.
+      const heightWords = { '': 'same as grid' };
       const heightLabels = {};
+      heightWords[Model.CONTENT] = 'content';
+      heightLabels[Model.CONTENT] = 'As tall as its content';
       heightWords[Model.EQUAL] = 'equal';
       heightLabels[Model.EQUAL] = 'As tall as the tallest equal row';
-      const heightOptions = [Model.EQUAL];
+      const heightOptions = [Model.CONTENT, Model.EQUAL];
+      const shapeWords = { square: 'Square', landscape: 'Landscape (4 by 3)', wide: 'Wide (16 by 9)' };
       leastHeights.forEach((size) => {
         heightWords[size.name] = size.label;
         heightLabels[size.name] = 'At least: ' + size.label;
         heightOptions.push(size.name);
       });
-      // A height the grid offered once: the page shows such a row as tall as
-      // its content, so say so until another height is chosen.
+      Model.ROW_SHAPES.forEach((shape) => {
+        heightWords[shape] = shape;
+        heightLabels[shape] = 'Shape: ' + shapeWords[shape];
+        heightOptions.push(shape);
+      });
+      // A height the grid offered once: the page shows such a row like one
+      // without a height, so say so until another height is chosen.
       rowKinds.forEach((kind) => {
         if (kind && !heightLabels[kind]) {
           heightWords[kind] = kind;
-          heightLabels[kind] = kind + ' (no longer offered, as tall as its content)';
+          heightLabels[kind] = kind + ' (no longer offered, same as the grid)';
           heightOptions.push(kind);
         }
       });
@@ -1660,7 +1670,7 @@
           tall && h('button', {
             type: 'button',
             className: 'canvas-tiles-editor__link',
-            title: 'Every row as tall as its content',
+            title: 'Every row the same as the grid',
             onClick: () => setModel(Model.setRowHeights(model, '')),
           }, 'Reset')
         ),
@@ -1673,13 +1683,14 @@
             value: rowKinds[i] || '',
             onChange: (e) => setModel(Model.setRowHeight(model, i, e.target.value)),
           },
-            [h('option', { key: 'content', value: '' }, 'As tall as its content')].concat(
+            [h('option', { key: 'grid', value: '' }, 'Same as the grid')].concat(
               heightOptions.map((kind) => h('option', { key: kind, value: kind }, heightLabels[kind]))
             )
           )
         )),
         showHeights && h('p', { className: 'canvas-tiles-editor__note' },
-          'A height is the least a row gets. A row still grows when its content is taller.')
+          'The grid sets the tile shape of all rows. A height or shape is the least a row gets: '
+          + 'a row still grows when its content is taller.')
       );
 
       const notes = [];

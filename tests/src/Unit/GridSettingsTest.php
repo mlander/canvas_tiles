@@ -522,6 +522,10 @@ final class GridSettingsTest extends UnitTestCase {
   public static function invalidRowHeightProvider(): array {
     return [
       'name equal' => ['equal', '20rem'],
+      'name auto' => ['auto', '20rem'],
+      'name square' => ['square', '20rem'],
+      'name landscape' => ['landscape', '20rem'],
+      'name wide' => ['wide', '20rem'],
       'uppercase name' => ['Tall', '20rem'],
       'name with a hyphen' => ['tall-1', '20rem'],
       'name starting with a digit' => ['9x', '20rem'],

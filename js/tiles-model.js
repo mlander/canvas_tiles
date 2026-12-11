@@ -68,6 +68,10 @@
   const HEIGHT_PATTERN = /^(\.|[a-z][a-z0-9_]{0,31})$/;
   // A row as tall as the tallest row marked this way.
   const EQUAL = 'equal';
+  // A row as tall as its content, whatever the grid sets for its rows.
+  const CONTENT = 'auto';
+  // The shapes a row can give its tiles, as on the server.
+  const ROW_SHAPES = ['square', 'landscape', 'wide'];
   // A name starts with a letter, so no name reads as a number.
   const NAME_PATTERN = /^([a-z][a-z0-9_]*):\s*(.+)$/;
 
@@ -928,7 +932,7 @@
     merge, canSplit, split, addRow, addColumn, removeRow, removeColumn,
     applyPreset, swap,
     shares, resizeColumn, equalColumns, kinds, setColumnKind, COLUMN_KINDS: KINDS,
-    rowHeights, setRowHeight, setRowHeights, EQUAL,
+    rowHeights, setRowHeight, setRowHeights, EQUAL, CONTENT, ROW_SHAPES,
     applyBase, remap, place, unplaced, flow, orderDiffers, follow, fromsOf,
   };
 });

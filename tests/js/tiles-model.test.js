@@ -625,6 +625,8 @@ test('row heights parse, serialize and reject what they should', () => {
   }
   assert.strictEqual(s(p('t1 t2 / ' + 'a'.repeat(32))), 't1 t2 / ' + 'a'.repeat(32));
   assert.strictEqual(M.EQUAL, 'equal');
+  assert.strictEqual(M.CONTENT, 'auto');
+  assert.deepStrictEqual(M.ROW_SHAPES, ['square', 'landscape', 'wide']);
 });
 
 test('rowHeights lists one entry per row', () => {
@@ -641,6 +643,8 @@ test('setRowHeight sets and clears the height of a row', () => {
   assert.strictEqual(s(M.setRowHeight(m, 0, 'large')), 't1 t2 | t3 t4 / large .');
   assert.strictEqual(s(M.setRowHeight(m, 1, 'equal')), 't1 t2 | t3 t4 / . equal');
   assert.strictEqual(s(M.setRowHeight(m, 1, 'tall_2')), 't1 t2 | t3 t4 / . tall_2');
+  assert.strictEqual(s(M.setRowHeight(m, 0, 'square')), 't1 t2 | t3 t4 / square .');
+  assert.strictEqual(s(M.setRowHeight(m, 1, 'auto')), 't1 t2 | t3 t4 / . auto');
   // The model it was given is not touched.
   assert.strictEqual(m.heights, undefined);
   // Clearing the last height drops the heights.
