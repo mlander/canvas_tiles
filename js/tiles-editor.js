@@ -1148,8 +1148,8 @@
       const repeat = (n) => 'repeat(' + n + ', 1fr)';
       const range = (n) => Array.from({ length: Math.max(0, n) }, (_, i) => i);
       const tracks = shares.map((w) => 'minmax(0, ' + w + 'fr)').join(' ');
-      const button = (label, enabled, onClick, title) => h('button', {
-        type: 'button', className: 'canvas-tiles-editor__button', disabled: !enabled, onClick, title,
+      const button = (label, onClick, title) => h('button', {
+        key: label, type: 'button', className: 'canvas-tiles-editor__button', onClick, title,
       }, label);
 
       const notes = [];
@@ -1195,13 +1195,43 @@
           ? 'Tile ' + loose[0] + ' has no place here and goes into the first free cell.'
           : 'Tiles ' + loose.join(', ') + ' have no place here and go into the first free cells, in order.');
       }
-      if (swapFrom) {
-        note('swap')('Select the tile that changes places with tile ' + swapFrom + '. ',
-          link('Cancel', () => setSwapFrom(0)));
-      }
       if (custom && Model.orderDiffers(model)) {
         note('order')('The order on screen differs from the tile numbers. Screen readers and the Tab key'
           + ' follow the tile numbers.');
+      }
+
+      // Only what the selection can do is on offer. Without a selection, or
+      // with one nothing applies to, a line says what to select instead.
+      const actions = [];
+      let hint = null;
+      if (swapFrom) {
+        hint = ['Select the tile that changes places with tile ' + swapFrom + '. ',
+          link('Cancel', () => setSwapFrom(0))];
+      }
+      else {
+        if (canMerge) {
+          actions.push(button('Merge', () => commit(merged, rect), 'Merge the selection into one tile'));
+        }
+        if (canSplit) {
+          actions.push(button('Split', () => commit(Model.split(model, single.n), null, { like: single.n }),
+            'Split into single tiles'));
+        }
+        if (canSwap) {
+          actions.push(button('Swap', onSwap, swapPair
+            ? 'Let the two tiles change places'
+            : 'Let this tile change places with another'));
+        }
+        if (!point && canOpen) {
+          actions.push(button('Tile settings', openTile, 'Open the settings of this tile'));
+        }
+        if (!selected.length) {
+          hint = cells.length > 1
+            ? 'Select a tile to change it. Drag across tiles to merge them.'
+            : 'Add a row or a column to get more tiles.';
+        }
+        else if (!actions.length) {
+          hint = picked.length ? 'Nothing to change on this tile.' : 'Drag across cells to merge them into a tile.';
+        }
       }
 
       // Left edge of the border after each column, between the gaps.
@@ -1357,14 +1387,8 @@
           }, '+')
         ),
         editable && h('div', { className: 'canvas-tiles-editor__actions' },
-          button('Merge', canMerge, () => commit(merged, rect),
-            canMerge ? 'Merge the selection into one tile' : 'Select two or more cells to merge'),
-          button('Split', canSplit, () => commit(Model.split(model, single.n), null, { like: single.n }),
-            canSplit ? 'Split into single tiles' : 'Select one merged tile to split'),
-          button('Swap', canSwap, onSwap,
-            canSwap ? 'Let two tiles change places' : 'Select a tile to swap it with another'),
-          !point && anySettings && button('Tile settings', canOpen, openTile,
-            canOpen ? 'Open the settings of this tile' : 'Select one tile that has settings'),
+          actions,
+          hint && h('p', { className: 'canvas-tiles-editor__hint', 'aria-live': 'polite' }, hint),
           h('span', { className: 'canvas-tiles-editor__count' }, total === 1 ? '1 tile' : total + ' tiles')
         ),
         !point && offered.length > 1 && scope.length > 0 && h('div', { className: 'canvas-tiles-editor__type' },

@@ -11,7 +11,6 @@ props:
     areas:
       type: string
       title: Layout
-      description: 'Drag across tiles to select them, then merge them into one.'
       $ref: json-schema-definitions://canvas_tiles.module/layout
       examples:
         - 't1 t2 | t3 t4'
