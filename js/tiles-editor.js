@@ -31,6 +31,7 @@
   const POLL_MS = 50;
   const GIVE_UP_MS = 60000;
   const RESELECT_MS = 50;
+  const PREVIEW_MS = 400;
 
   function ready() {
     return window.React && window.Redux && window.Drupal
@@ -794,6 +795,122 @@
       };
     }
 
+    /* ---- Page preview --------------------------------------------------- */
+
+    // The breakpoint the preview showed a grid at last, kept while Canvas
+    // rebuilds the form.
+    const shownInPreview = new Map();
+    // Whether the presets of a grid are on show, once someone chose.
+    const presetsShown = new Map();
+
+    /** The document of the page preview on show, or null. */
+    function previewDocument() {
+      // Canvas keeps two preview frames and swaps them after an update.
+      const frames = Array.from(document.querySelectorAll('iframe[data-canvas-preview]'));
+      const frame = frames.find((f) => f.getAttribute('data-canvas-swap-active') === 'true') || frames[0];
+      try {
+        const doc = frame && frame.contentDocument;
+        return doc && doc.body ? doc : null;
+      }
+      catch (e) {
+        return null;
+      }
+    }
+
+    /**
+     * The element in the preview whose width decides the layout of a grid.
+     *
+     * Canvas marks where a slot starts with a comment, and the tiles of a
+     * grid are rendered right inside the grid element.
+     */
+    function previewContainer(doc, uuid, slot) {
+      const wanted = 'canvas-slot-start-' + uuid + '/' + slot;
+      const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_COMMENT);
+      let node = walker.nextNode();
+      while (node) {
+        if (node.data.trim() === wanted) {
+          return node.parentElement ? node.parentElement.closest('.canvas-tiles-container') : null;
+        }
+        node = walker.nextNode();
+      }
+      return null;
+    }
+
+    /** A CSS length in pixels, for the units a breakpoint is written in. */
+    function pixels(text, element) {
+      const match = /^([0-9]*\.?[0-9]+)(px|rem|em)$/.exec(String(text).trim().toLowerCase());
+      if (!match) {
+        return null;
+      }
+      if (match[2] === 'px') {
+        return Number(match[1]);
+      }
+      const base = match[2] === 'rem' ? element.ownerDocument.documentElement : element;
+      return Number(match[1]) * parseFloat(element.ownerDocument.defaultView.getComputedStyle(base).fontSize);
+    }
+
+    /** Whether a breakpoint applies to a grid in the preview; null if unknown. */
+    function applies(point, container) {
+      const view = container.ownerDocument.defaultView;
+      if (point.measure !== 'grid') {
+        return view.matchMedia(point.mediaQuery).matches;
+      }
+      const style = view.getComputedStyle(container);
+      const width = container.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+      const features = String(point.mediaQuery).match(/\(\s*(?:min|max)-width\s*:[^)]+\)/gi) || [];
+      let result = features.length ? true : null;
+      for (const feature of features) {
+        const parts = /\(\s*(min|max)-width\s*:\s*([^)]+?)\s*\)/i.exec(feature);
+        const limit = pixels(parts[2], container);
+        if (limit === null) {
+          return null;
+        }
+        if (parts[1].toLowerCase() === 'max' ? width > limit : width < limit) {
+          result = false;
+        }
+      }
+      return result;
+    }
+
+    /**
+     * The breakpoint the preview shows a grid at.
+     *
+     * @param {string} uuid
+     *   The grid component.
+     * @param {string} slot
+     *   The slot holding its tiles.
+     * @param {{el: ?Element}} cache
+     *   The element found last time, looked up again once it is gone.
+     *
+     * @return {?string}
+     *   The name of the breakpoint, '' for the default layout, or null when
+     *   it cannot be told.
+     */
+    function previewPoint(uuid, slot, cache) {
+      const doc = previewDocument();
+      if (!doc) {
+        return null;
+      }
+      if (!cache.el || !cache.el.isConnected || cache.el.ownerDocument !== doc) {
+        cache.el = previewContainer(doc, uuid, slot);
+      }
+      if (!cache.el || !cache.el.getClientRects().length) {
+        return null;
+      }
+      // Later breakpoints win, as in the style sheet.
+      let name = '';
+      for (const point of breakpoints()) {
+        const match = applies(point, cache.el);
+        if (match === null) {
+          return null;
+        }
+        if (match) {
+          name = point.name;
+        }
+      }
+      return name;
+    }
+
     function GridEditor({ api, uuid, prop, info, value, kids, types }) {
       const name = gridKey(uuid, prop);
       const units = info.units;
@@ -842,6 +959,72 @@
       const diagramRef = React.useRef(null);
       // The tile waiting for a partner to change places with.
       const [swapFrom, setSwapFrom] = React.useState(0);
+      // The row or column a remove button is about to take away.
+      const [doomed, setDoomed] = React.useState(null);
+      // Presets are for starting out: shown until a tile holds content.
+      const [showPresets, setShowPresets] = React.useState(
+        () => (presetsShown.has(name) ? presetsShown.get(name) : kids.indexOf('1') === -1)
+      );
+
+      // The tiles of this grid on the page, to link the diagram to the preview.
+      const gridNode = findNode(present(api.store.getState()).layout, uuid);
+      const slotNode = gridNode ? gridSlot(gridNode, info) : null;
+      const slotName = slotNode ? slotNode.name : '';
+      const kidIds = slotNode ? slotNode.components.map((kid) => kid.uuid) : [];
+
+      // The tile the pointer is over in the preview, or in the layers panel.
+      const pointed = window.Redux.useSelector(function (state) {
+        const hovered = state.ui && state.ui.hoveredComponent;
+        const grid = hovered ? findNode(present(state).layout, uuid) : null;
+        const list = grid ? gridSlot(grid, info).components : [];
+        for (let i = 0; i < list.length; i++) {
+          if (findNode([list[i]], hovered)) {
+            return i + 1;
+          }
+        }
+        return 0;
+      });
+      // Pointing at a tile of the diagram outlines it in the preview, the way
+      // Canvas outlines a component under the pointer.
+      const pointing = React.useRef(false);
+      const pointTo = (t) => {
+        const id = t && t.n ? kidIds[t.n - 1] : null;
+        if (id) {
+          pointing.current = true;
+          api.store.dispatch({ type: 'ui/setHoveredComponent', payload: id });
+        }
+        else if (pointing.current) {
+          pointing.current = false;
+          api.store.dispatch({ type: 'ui/unsetHoveredComponent' });
+        }
+      };
+      React.useEffect(() => () => pointTo(null), []);
+
+      // The breakpoint the preview shows this grid at, checked as the preview
+      // is resized or redrawn.
+      const [live, setLive] = React.useState(null);
+      React.useEffect(function () {
+        if (!points.length || !slotName) {
+          return undefined;
+        }
+        const cache = { el: null };
+        const check = () => setLive(previewPoint(uuid, slotName, cache));
+        check();
+        const id = setInterval(check, PREVIEW_MS);
+        return () => clearInterval(id);
+      }, [uuid, prop, slotName]);
+      // Follow the preview when it moves to another breakpoint. A tab picked
+      // by hand stays until then.
+      React.useEffect(function () {
+        if (live === null) {
+          return;
+        }
+        const before = shownInPreview.get(name);
+        shownInPreview.set(name, live);
+        if (before !== live && (before !== undefined || !tabs.has(name)) && live !== tab) {
+          setTab(live);
+        }
+      }, [live]);
 
       // Drop a selection that no longer fits the grid (e.g. after undo).
       const rect = editable && sel && sel.r1 < rowCount && sel.c1 < colCount ? Model.expandRect(model, sel) : null;
@@ -977,6 +1160,7 @@
       };
 
       const onPointerEnter = (t) => () => {
+        pointTo(t);
         if (dragging.current) {
           extendTo(t);
         }
@@ -1079,6 +1263,7 @@
       const fits = (cols, rows) => cols >= minCols && cols <= maxCols
         && rows >= minRows && (!maxRows || rows <= maxRows);
       const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
+      const withContent = kids.split('1').length - 1;
 
       const addRow = !maxRows || rowCount < maxRows ? Model.addRow(model) : null;
       const addCol = colCount < maxCols ? Model.addColumn(model) : null;
@@ -1125,14 +1310,44 @@
 
       // Tiles with settings of their own open in the Canvas settings panel.
       const anySettings = offered.some((id) => hasSettings(all[id]));
-      const canOpen = !!single && single.n <= kids.length && hasSettings(all[types[single.n - 1]]);
-      const openTile = () => {
-        const grid = findNode(present(api.store.getState()).layout, uuid);
-        const kid = grid && gridSlot(grid, info).components[single.n - 1];
-        if (kid) {
-          api.componentSelectionUtils.setSelectedComponent(kid.uuid);
+      const opens = (t) => !!t && !!t.n && t.n <= kids.length && hasSettings(all[types[t.n - 1]]);
+      const open = (t) => {
+        if (opens(t) && kidIds[t.n - 1]) {
+          api.componentSelectionUtils.setSelectedComponent(kidIds[t.n - 1]);
         }
       };
+      const canOpen = opens(single);
+      const openTile = () => open(single);
+
+      // What a remove button takes away: tiles that lie wholly in the row or
+      // column go, in the default layout for good.
+      const inLine = (t, line) => (line.kind === 'row'
+        ? t.r0 <= line.index && t.r1 >= line.index
+        : t.c0 <= line.index && t.c1 >= line.index);
+      const onlyInLine = (t, line) => (line.kind === 'row' ? t.r0 === t.r1 : t.c0 === t.c1) && inLine(t, line);
+      const listed = (numbers) => (numbers.length === 1
+        ? 'tile ' + numbers[0]
+        : 'tiles ' + numbers.slice(0, -1).join(', ') + ' and ' + numbers[numbers.length - 1]);
+      const removeLabel = (kind, index) => {
+        const gone = point ? [] : tiles.filter((t) => onlyInLine(t, { kind, index })).map((t) => t.n);
+        return 'Remove ' + kind + ' ' + (index + 1) + (gone.length ? ' and delete ' + listed(gone) : '');
+      };
+
+      const togglePresets = () => {
+        presetsShown.set(name, !showPresets);
+        setShowPresets(!showPresets);
+      };
+
+      // Selected tiles are outlined in the preview as well. Canvas lays a box
+      // over every component of the page; a style rule marks those of the
+      // selected tiles.
+      const marked = (swapFrom ? [swapFrom] : picked.map((t) => t.n))
+        .map((n) => kidIds[n - 1])
+        .filter((id) => /^[0-9a-f-]+$/i.test(id || ''));
+      const outline = marked.length > 0 && marked
+        .map((id) => '.componentOverlay:has(> [data-canvas-overlay][data-canvas-uuid="' + id + '"])')
+        .join(',') + '{outline:2px solid var(--accent-9,#3e63dd);outline-offset:-2px;'
+        + 'background:var(--accent-a3,rgba(62,99,221,.12))}';
 
       /* -- Rendering -- */
 
@@ -1140,8 +1355,12 @@
         key: kind + i,
         type: 'button',
         className: 'canvas-tiles-editor__remove canvas-tiles-editor__remove--' + kind,
-        'aria-label': 'Remove ' + kind + ' ' + (i + 1),
-        title: 'Remove ' + kind + ' ' + (i + 1),
+        'aria-label': removeLabel(kind, i),
+        title: removeLabel(kind, i),
+        onPointerEnter: () => setDoomed({ kind, index: i }),
+        onPointerLeave: () => setDoomed(null),
+        onFocus: () => setDoomed({ kind, index: i }),
+        onBlur: () => setDoomed(null),
         onClick,
       }, '−');
 
@@ -1195,6 +1414,11 @@
           ? 'Tile ' + loose[0] + ' has no place here and goes into the first free cell.'
           : 'Tiles ' + loose.join(', ') + ' have no place here and go into the first free cells, in order.');
       }
+      if (live !== null && live !== (point ? point.name : '')) {
+        const shows = points.find((p) => p.name === live);
+        note('preview')('The preview shows the ' + (shows ? shows.label : 'Default')
+          + ' layout now. Change the width of the preview to see this one.');
+      }
       if (custom && Model.orderDiffers(model)) {
         note('order')('The order on screen differs from the tile numbers. Screen readers and the Tab key'
           + ' follow the tile numbers.');
@@ -1245,18 +1469,27 @@
       const tabBar = points.length > 0 && h('div', {
         className: 'canvas-tiles-editor__tabs', role: 'tablist', 'aria-label': 'Screen size',
       }, [{ name: '', label: 'Default' }].concat(points).map(function (p) {
-        const o = p.name ? (layout.overrides[p.name] || (p.columns ? { kind: 'columns' } : null)) : null;
+        const o = p.name
+          ? (layout.overrides[p.name] || (p.columns ? { kind: 'columns', columns: p.columns } : null))
+          : null;
         const active = (point ? point.name : '') === p.name;
+        // What the breakpoint does, in a word or two after its name.
+        let does = '';
+        if (o && o.kind === 'columns') {
+          does = plural(o.columns, 'column');
+        }
+        else if (o && o.kind === 'custom') {
+          does = 'own layout';
+        }
         return h('button', {
           key: p.name || 'default',
           type: 'button',
           role: 'tab',
           'aria-selected': active ? 'true' : 'false',
-          className: 'canvas-tiles-editor__tab' + (active ? ' is-active' : '')
-            + (o && o.kind !== 'inherit' ? ' is-changed' : ''),
+          className: 'canvas-tiles-editor__tab' + (active ? ' is-active' : ''),
           title: p.mediaQuery || 'Used where no other layout applies',
           onClick: () => setTab(p.name),
-        }, p.label);
+        }, p.label, does && h('span', { className: 'canvas-tiles-editor__tab-note' }, does));
       }));
 
       // What a breakpoint does, as a sentence with three ways to finish it.
@@ -1317,6 +1550,14 @@
           else if (kids[t.n - 1] === '1') {
             state = ' has-content';
           }
+          if (doomed && inLine(t, doomed)) {
+            // Tiles in a breakpoint layout are moved, never deleted.
+            state += !point && t.n && onlyInLine(t, doomed) ? ' is-doomed' : ' is-shrinking';
+          }
+          if (t.n && t.n === pointed) {
+            state += ' is-pointed';
+          }
+          const label = t.n ? 'Tile ' + t.n + (kids[t.n - 1] === '1' ? ', has content' : '') : 'Empty cell';
           return h('button', {
             key: cellKey(t),
             type: 'button',
@@ -1324,11 +1565,16 @@
             disabled: !editable,
             className: 'canvas-tiles-editor__tile' + (isSel ? ' is-selected' : '') + state,
             'aria-pressed': isSel ? 'true' : 'false',
-            'aria-label': t.n ? 'Tile ' + t.n + (state === ' has-content' ? ', has content' : '') : 'Empty cell',
+            'aria-label': label,
+            title: label + (opens(t) ? '. Double-click to open its settings.' : ''),
             style: { gridRow: lines(t.r0, t.r1), gridColumn: lines(t.c0, t.c1) },
             onPointerDown: onPointerDown(t),
             onPointerEnter: onPointerEnter(t),
+            onPointerLeave: () => pointTo(null),
+            onFocus: () => pointTo(t),
+            onBlur: () => pointTo(null),
             onClick: onTileClick(t),
+            onDoubleClick: () => { if (!swapFrom) { open(t); } },
           }, t.n ? h('span', { className: 'canvas-tiles-editor__number' }, String(t.n)) : null);
         }),
         editable && borders.map((left, i) => h('div', {
@@ -1351,7 +1597,15 @@
       return h('div', { className: 'canvas-tiles-editor__grid-editor', onKeyDown },
         tabBar,
         choices,
-        editable && presets.length > 0 && h('div', { className: 'canvas-tiles-editor__presets', role: 'group', 'aria-label': 'Layout presets' },
+        editable && presets.length > 0 && h('button', {
+          type: 'button',
+          className: 'canvas-tiles-editor__toggle',
+          'aria-expanded': showPresets ? 'true' : 'false',
+          onClick: togglePresets,
+        }, 'Presets'),
+        editable && presets.length > 0 && showPresets && h('div', {
+          className: 'canvas-tiles-editor__presets', role: 'group', 'aria-label': 'Layout presets',
+        },
           presets.map((p) => h(Preset, {
             key: p.label,
             preset: p,
@@ -1386,11 +1640,17 @@
             onClick: () => commit(addRow, null),
           }, '+')
         ),
+        h('p', { className: 'canvas-tiles-editor__count' },
+          plural(total, 'tile'),
+          withContent > 0 && h('span', { className: 'canvas-tiles-editor__legend' },
+            h('span', { className: 'canvas-tiles-editor__dot', 'aria-hidden': 'true' }),
+            withContent + ' with content')
+        ),
         editable && h('div', { className: 'canvas-tiles-editor__actions' },
           actions,
-          hint && h('p', { className: 'canvas-tiles-editor__hint', 'aria-live': 'polite' }, hint),
-          h('span', { className: 'canvas-tiles-editor__count' }, total === 1 ? '1 tile' : total + ' tiles')
+          hint && h('p', { className: 'canvas-tiles-editor__hint', 'aria-live': 'polite' }, hint)
         ),
+        outline && h('style', null, outline),
         !point && offered.length > 1 && scope.length > 0 && h('div', { className: 'canvas-tiles-editor__type' },
           h('label', { htmlFor: typeId }, typeLabel),
           h('select', {

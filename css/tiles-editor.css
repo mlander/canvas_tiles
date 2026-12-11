@@ -23,7 +23,32 @@
   outline-offset: 1px;
 }
 
-/* Presets */
+/* Presets, behind a toggle once the grid holds content. */
+.canvas-tiles-editor__toggle {
+  align-self: flex-start;
+  padding: 0;
+  font-size: var(--font-size-1, 12px);
+  color: var(--gray-11, #666);
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.canvas-tiles-editor__toggle::before {
+  content: "";
+  display: inline-block;
+  margin-right: 6px;
+  border: 4px solid transparent;
+  border-left-color: currentColor;
+  border-right-width: 0;
+  vertical-align: middle;
+  transition: transform 120ms;
+}
+
+.canvas-tiles-editor__toggle[aria-expanded="true"]::before {
+  transform: rotate(90deg);
+}
+
 .canvas-tiles-editor__presets {
   display: flex;
   flex-wrap: wrap;
@@ -86,16 +111,14 @@
   border-bottom-color: var(--accent-9, #3e63dd);
 }
 
-/* A breakpoint that changes the layout carries a dot. */
-.canvas-tiles-editor__tab.is-changed::after {
-  content: "";
-  display: inline-block;
-  width: 5px;
-  height: 5px;
-  margin-left: 4px;
-  vertical-align: middle;
-  border-radius: 50%;
-  background: currentColor;
+/* What a breakpoint does, after its name. */
+.canvas-tiles-editor__tab-note {
+  margin-left: var(--space-1, 4px);
+  opacity: 0.75;
+}
+
+.canvas-tiles-editor__tab-note::before {
+  content: "· ";
 }
 
 .canvas-tiles-editor__when {
@@ -169,8 +192,8 @@
 /* Frame: remove rails above/left, add buttons right/below the diagram. */
 .canvas-tiles-editor__frame {
   display: grid;
-  grid-template-columns: 20px minmax(0, 1fr) 20px;
-  grid-template-rows: 20px auto 20px;
+  grid-template-columns: 24px minmax(0, 1fr) 24px;
+  grid-template-rows: 24px auto 24px;
   gap: 4px;
   max-width: 100%;
 }
@@ -302,7 +325,30 @@
   pointer-events: none;
 }
 
-/* Add / remove controls: quiet until hovered or focused. */
+/* A tile under the pointer in the page preview. */
+.canvas-tiles-editor__tile.is-pointed {
+  border-color: var(--accent-9, #3e63dd);
+  box-shadow: 0 0 0 1px var(--accent-9, #3e63dd);
+}
+
+/* What a remove button under the pointer takes away: tiles that go are red,
+   tiles that only get smaller are dashed. */
+.canvas-tiles-editor__tile.is-doomed {
+  background: var(--red-a4, rgba(229, 72, 77, 0.2));
+  border-color: var(--red-9, #e5484d);
+}
+
+.canvas-tiles-editor__tile.is-doomed .canvas-tiles-editor__number {
+  color: var(--red-11, #ce2c31);
+  text-decoration: line-through;
+}
+
+.canvas-tiles-editor__tile.is-shrinking {
+  border-color: var(--red-9, #e5484d);
+  border-style: dashed;
+}
+
+/* Add / remove controls. */
 .canvas-tiles-editor__add,
 .canvas-tiles-editor__remove {
   display: flex;
@@ -311,20 +357,24 @@
   min-width: 0;
   min-height: 0;
   padding: 0;
-  font-size: var(--font-size-2, 14px);
+  font-size: var(--font-size-3, 16px);
   line-height: 1;
-  color: var(--gray-11, #666);
-  background: transparent;
+  color: var(--gray-12, #202020);
+  background: var(--gray-a3, rgba(128, 128, 128, 0.12));
   border: 0;
   border-radius: var(--radius-2, 4px);
   cursor: pointer;
   transition: color 120ms, background-color 120ms;
 }
 
-.canvas-tiles-editor__add:hover,
-.canvas-tiles-editor__add:focus-visible,
 .canvas-tiles-editor__remove:hover,
 .canvas-tiles-editor__remove:focus-visible {
+  color: var(--red-11, #ce2c31);
+  background: var(--red-a4, rgba(229, 72, 77, 0.2));
+}
+
+.canvas-tiles-editor__add:hover,
+.canvas-tiles-editor__add:focus-visible {
   color: var(--accent-11, #3a5bc7);
   background: var(--accent-a3, rgba(62, 99, 221, 0.12));
 }
@@ -332,8 +382,16 @@
 .canvas-tiles-editor__add:disabled {
   opacity: 0.4;
   cursor: not-allowed;
-  background: transparent;
+  background: var(--gray-a3, rgba(128, 128, 128, 0.12));
   color: var(--gray-11, #666);
+}
+
+/* Fingers need more room than a pointer. */
+@media (pointer: coarse) {
+  .canvas-tiles-editor__frame {
+    grid-template-columns: 32px minmax(0, 1fr) 32px;
+    grid-template-rows: 32px auto 32px;
+  }
 }
 
 .canvas-tiles-editor__add--column {
@@ -406,9 +464,23 @@
 }
 
 .canvas-tiles-editor__count {
-  margin-left: auto;
+  margin: 0;
   font-size: var(--font-size-1, 12px);
   color: var(--gray-11, #666);
+}
+
+/* Explains the dot on a tile. */
+.canvas-tiles-editor__legend::before {
+  content: " · ";
+}
+
+.canvas-tiles-editor__dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 4px;
+  border-radius: 50%;
+  background: var(--accent-9, #3e63dd);
 }
 
 .canvas-tiles-editor__note {
@@ -433,6 +505,7 @@
   .canvas-tiles-editor__tile,
   .canvas-tiles-editor__add,
   .canvas-tiles-editor__remove,
+  .canvas-tiles-editor__toggle::before,
   .canvas-tiles-editor__button {
     transition: none;
   }
