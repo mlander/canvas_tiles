@@ -27,6 +27,15 @@ final class GridSettingsTest extends UnitTestCase {
   ];
 
   /**
+   * The least row heights a grid has without its own.
+   */
+  private const BUILT_IN_ROWS = [
+    ['name' => 'small', 'label' => 'short', 'height' => '8rem'],
+    ['name' => 'medium', 'label' => 'medium', 'height' => '16rem'],
+    ['name' => 'large', 'label' => 'tall', 'height' => '24rem'],
+  ];
+
+  /**
    * Reads the settings of one prop that sits on the slot "tiles".
    *
    * @param array<string, mixed> $config
@@ -53,6 +62,7 @@ final class GridSettingsTest extends UnitTestCase {
       'columns' => ['min' => 1, 'max' => 6],
       'rows' => ['min' => 1, 'max' => NULL],
       'column_width' => ['min' => 2, 'fixed' => self::BUILT_IN],
+      'row_height' => ['least' => self::BUILT_IN_ROWS],
       'presets' => NULL,
       'editor' => $editor,
     ];
@@ -396,6 +406,159 @@ final class GridSettingsTest extends UnitTestCase {
   public function testFixedWidthsInSettings(): void {
     $settings = self::one(['column_width' => ['fixed' => ['sidebar' => '20rem']]]);
     $this->assertSame([['name' => 'sidebar', 'label' => 'sidebar', 'width' => '20rem']], $settings['column_width']['fixed']);
+  }
+
+  /**
+   * The editor part for row heights is on unless it is set to FALSE.
+   */
+  public function testRowHeightsEditorPart(): void {
+    $this->assertContains('row_heights', GridSettings::EDITOR_PARTS);
+    $this->assertTrue(self::one([])['editor']['row_heights']);
+    $off = self::one(['editor' => ['row_heights' => FALSE]])['editor'];
+    $this->assertFalse($off['row_heights']);
+    // The other parts stay on.
+    $this->assertSame(
+      array_fill_keys(array_diff(GridSettings::EDITOR_PARTS, ['row_heights']), TRUE),
+      array_diff_key($off, ['row_heights' => TRUE]),
+    );
+    $this->assertTrue(self::one(['editor' => ['row_heights' => 0]])['editor']['row_heights']);
+  }
+
+  /**
+   * Without its own list a grid has the built-in row heights.
+   */
+  public function testRowHeightsDefaults(): void {
+    $this->assertSame(self::BUILT_IN_ROWS, GridSettings::rowHeights([]));
+    $this->assertSame(self::BUILT_IN_ROWS, GridSettings::rowHeights(['row_height' => ['other' => 1]]));
+    $this->assertSame(self::BUILT_IN_ROWS, self::one([])['row_height']['least']);
+  }
+
+  /**
+   * A list that is not an array gives the built-in row heights.
+   */
+  #[DataProvider('notArrayProvider')]
+  public function testRowHeightsNotArray(mixed $least): void {
+    $this->assertSame(self::BUILT_IN_ROWS, GridSettings::rowHeights(['row_height' => ['least' => $least]]));
+  }
+
+  /**
+   * An own list replaces the built-in row heights and keeps its order.
+   */
+  public function testRowHeightsOwnListReplacesBuiltIns(): void {
+    $least = GridSettings::rowHeights([
+      'row_height' => [
+        'least' => [
+          'banner' => ['label' => 'Banner', 'height' => '70vh'],
+          'strip' => ['label' => 'Strip', 'height' => '4.5rem'],
+          'hero' => ['label' => 'Hero', 'height' => '50dvh'],
+          'full' => ['label' => 'Full', 'height' => '100svh'],
+          'line' => ['label' => 'Line', 'height' => '20px'],
+          'text' => ['label' => 'Text', 'height' => '10em'],
+        ],
+      ],
+    ]);
+    $this->assertSame([
+      ['name' => 'banner', 'label' => 'Banner', 'height' => '70vh'],
+      ['name' => 'strip', 'label' => 'Strip', 'height' => '4.5rem'],
+      ['name' => 'hero', 'label' => 'Hero', 'height' => '50dvh'],
+      ['name' => 'full', 'label' => 'Full', 'height' => '100svh'],
+      ['name' => 'line', 'label' => 'Line', 'height' => '20px'],
+      ['name' => 'text', 'label' => 'Text', 'height' => '10em'],
+    ], $least);
+  }
+
+  /**
+   * A name with a height as text is the short form of an entry.
+   */
+  public function testRowHeightsStringShorthand(): void {
+    $least = GridSettings::rowHeights(['row_height' => ['least' => ['banner' => '70vh', 'strip' => '4rem']]]);
+    $this->assertSame([
+      ['name' => 'banner', 'label' => 'banner', 'height' => '70vh'],
+      ['name' => 'strip', 'label' => 'strip', 'height' => '4rem'],
+    ], $least);
+  }
+
+  /**
+   * A label that is missing, empty or not text falls back to the name.
+   */
+  public function testRowHeightsLabelFallback(): void {
+    $least = GridSettings::rowHeights([
+      'row_height' => [
+        'least' => [
+          'a' => ['height' => '1rem'],
+          'b' => ['label' => '', 'height' => '2rem'],
+          'c' => ['label' => 5, 'height' => '3rem'],
+          'd' => ['label' => NULL, 'height' => '4rem'],
+        ],
+      ],
+    ]);
+    $this->assertSame(['a', 'b', 'c', 'd'], array_column($least, 'label'));
+    $this->assertSame(['1rem', '2rem', '3rem', '4rem'], array_column($least, 'height'));
+  }
+
+  /**
+   * Entries with an invalid name or height are left out.
+   */
+  #[DataProvider('invalidRowHeightProvider')]
+  public function testRowHeightsDropsInvalidEntries(mixed $name, mixed $entry): void {
+    $least = GridSettings::rowHeights([
+      'row_height' => [
+        'least' => [
+          'before' => '1rem',
+          $name => $entry,
+          'after' => '2rem',
+        ],
+      ],
+    ]);
+    $this->assertSame(['before', 'after'], array_column($least, 'name'));
+  }
+
+  /**
+   * Provides invalid entries of a row height list.
+   *
+   * @return array<string, array{mixed, mixed}>
+   *   The name and the entry of one case.
+   */
+  public static function invalidRowHeightProvider(): array {
+    return [
+      'name equal' => ['equal', '20rem'],
+      'uppercase name' => ['Tall', '20rem'],
+      'name with a hyphen' => ['tall-1', '20rem'],
+      'name starting with a digit' => ['9x', '20rem'],
+      'name that is too long' => [str_repeat('a', 33), '20rem'],
+      'numeric name' => [5, '20rem'],
+      'zero height' => ['zero', '0rem'],
+      'no unit' => ['bare', '20'],
+      'percentage' => ['pct', '50%'],
+      'ch unit' => ['chars', '10ch'],
+      'function' => ['fn', 'calc(1px)'],
+      'injected declaration' => ['inject', '1rem;color:red'],
+      'negative' => ['neg', '-1rem'],
+      'unknown unit' => ['vw', '20vw'],
+      'height not text' => ['num', 20],
+      'height NULL' => ['none', NULL],
+      'height array' => ['arr', ['height' => ['20rem']]],
+      'entry without a height' => ['noheight', ['label' => 'No height']],
+      'entry with a width only' => ['widthonly', ['label' => 'Width', 'width' => '20rem']],
+    ];
+  }
+
+  /**
+   * An empty list gives no row heights at all.
+   */
+  public function testRowHeightsEmptyList(): void {
+    $this->assertSame([], GridSettings::rowHeights(['row_height' => ['least' => []]]));
+    $this->assertSame([], self::one(['row_height' => ['least' => []]])['row_height']['least']);
+  }
+
+  /**
+   * The row heights are part of the settings of a grid.
+   */
+  public function testRowHeightsInSettings(): void {
+    $settings = self::one(['row_height' => ['least' => ['banner' => '70vh']]]);
+    $this->assertSame(['least' => [['name' => 'banner', 'label' => 'banner', 'height' => '70vh']]], $settings['row_height']);
+    // The column widths are not touched.
+    $this->assertSame(self::BUILT_IN, $settings['column_width']['fixed']);
   }
 
 }

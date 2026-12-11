@@ -72,9 +72,30 @@ final class Layout {
   public const COLUMN = ['small' => '12rem', 'medium' => '18rem', 'large' => '24rem'];
 
   /**
-   * The pattern of the name of a fixed width, without delimiters.
+   * The pattern of the name of a fixed width or a row height.
    */
   public const KIND = '[a-z][a-z0-9_]{0,31}';
+
+  /**
+   * The least heights a row can have where a grid names none of its own.
+   *
+   * Each is the fallback of a CSS variable a theme can set:
+   * --canvas-tiles-row-small, -medium and -large.
+   */
+  public const ROW = ['small' => '8rem', 'medium' => '16rem', 'large' => '24rem'];
+
+  /**
+   * The height of a row that is as tall as the tallest row marked this way.
+   */
+  public const EQUAL = 'equal';
+
+  /**
+   * The height of a row that has none of its own.
+   *
+   * A style sheet sets --canvas-tiles-row for all such rows of a grid, as the
+   * Tiles component does for a tile shape.
+   */
+  private const PLAIN_ROW = 'var(--canvas-tiles-row,minmax(4rem,auto))';
 
   /**
    * What undoes a row to swipe through on the grid element.
@@ -97,9 +118,9 @@ final class Layout {
   /**
    * Constructs a layout.
    *
-   * @param array{rows: list<list<string>>, widths: list<int>|null, kinds: list<string>|null} $base
+   * @param array{rows: list<list<string>>, widths: list<int>|null, kinds: list<string>|null, heights: list<string>|null} $base
    *   The base arrangement.
-   * @param array<string, array{type: string, columns?: int, reversed?: bool, size?: string, arrangement?: array{rows: list<list<string>>, widths: list<int>|null, kinds: list<string>|null}}> $overrides
+   * @param array<string, array{type: string, columns?: int, reversed?: bool, size?: string, arrangement?: array{rows: list<list<string>>, widths: list<int>|null, kinds: list<string>|null, heights: list<string>|null}}> $overrides
    *   The overrides keyed by breakpoint name, in the order they were parsed.
    *   The type is one of "columns", "auto", "swipe", "inherit" or
    *   "arrangement".
@@ -208,6 +229,29 @@ final class Layout {
   }
 
   /**
+   * Tells whether a row of this layout has a height of its own.
+   *
+   * @param bool $named
+   *   TRUE to only count the heights a grid names, not rows of equal height.
+   *
+   * @return bool
+   *   TRUE when a row carries a height.
+   */
+  public function hasRowHeights(bool $named = FALSE): bool {
+    $skip = $named ? ['', self::EQUAL] : [''];
+    $tall = static fn (?array $arrangement): bool => array_diff($arrangement['heights'] ?? [], $skip) !== [];
+    if ($tall($this->base)) {
+      return TRUE;
+    }
+    foreach ($this->overrides as $override) {
+      if ($tall($override['arrangement'] ?? NULL)) {
+        return TRUE;
+      }
+    }
+    return FALSE;
+  }
+
+  /**
    * Returns the number of columns of the base arrangement.
    *
    * @return int
@@ -227,11 +271,19 @@ final class Layout {
    * @param array<string, string> $fixed
    *   The fixed widths a column can have, as CSS lengths keyed by name. A
    *   column with a name that is not among them is a share of the width.
+   * @param array<string, string> $heights
+   *   The least heights a row can have, as CSS lengths keyed by name. A row
+   *   with a name that is not among them is as tall as its content.
    *
    * @return string
    *   The CSS, without whitespace between rules.
    */
-  public function toCss(string $scope, array $breakpoints, array $fixed = self::COLUMN): string {
+  public function toCss(
+    string $scope,
+    array $breakpoints,
+    array $fixed = self::COLUMN,
+    array $heights = self::ROW,
+  ): string {
     $selector = '.' . $scope;
     // Several breakpoints can apply at once, so what one of them sets on the
     // tiles the others have to undo. Only what this layout uses is undone.
@@ -239,12 +291,13 @@ final class Layout {
       'reversed' => $this->uses(static fn (array $override): bool => !empty($override['reversed'])),
       'auto' => $this->uses(static fn (array $override): bool => $override['type'] === 'auto'),
       'swipe' => $this->uses(static fn (array $override): bool => $override['type'] === 'swipe'),
+      'rows' => $this->hasRowHeights(),
     ];
     $always = $this->overrides[self::ALWAYS] ?? NULL;
     $flows = $always !== NULL;
     $css = $flows
       ? $this->flowRules($selector, $always, NULL)
-      : $selector . '{' . self::gridDeclarations($this->base, $fixed) . '}'
+      : $selector . '{' . self::gridDeclarations($this->base, $fixed, $heights, FALSE) . '}'
         . self::placements($selector, $this->base);
 
     foreach ($breakpoints as $breakpoint) {
@@ -269,7 +322,7 @@ final class Layout {
         $css .= $rule . '{' . $this->flowRules($selector, $override, $uses) . '}';
         continue;
       }
-      $css .= $rule . '{' . $selector . '{' . self::gridDeclarations($override['arrangement'], $fixed)
+      $css .= $rule . '{' . $selector . '{' . self::gridDeclarations($override['arrangement'], $fixed, $heights, $uses['rows'])
         . ($uses['swipe'] ? self::NO_SWIPE : '') . '}'
         . self::itemReset($selector, 'arrangement', $uses)
         . self::placements($selector, $override['arrangement']) . '}';
@@ -316,7 +369,9 @@ final class Layout {
     if ($uses !== NULL && $uses['swipe'] && $override['type'] !== 'swipe') {
       $grid .= self::NO_SWIPE;
     }
-    $css = $selector . '{grid-template-areas:none;' . $grid . '}';
+    // Tiles that follow each other fill rows nobody gave a height.
+    $css = $selector . '{grid-template-areas:none;' . (!empty($uses['rows']) ? 'grid-template-rows:none;' : '')
+      . $grid . '}';
     if ($uses !== NULL) {
       $css .= self::itemReset($selector, $override['type'], $uses);
     }
@@ -401,7 +456,7 @@ final class Layout {
    * @param string $text
    *   The text after the breakpoint name.
    *
-   * @return array{type: string, columns?: int, arrangement?: array{rows: list<list<string>>, widths: list<int>|null, kinds: list<string>|null}}|null
+   * @return array{type: string, columns?: int, arrangement?: array{rows: list<list<string>>, widths: list<int>|null, kinds: list<string>|null, heights: list<string>|null}}|null
    *   The override, or NULL when it is invalid.
    */
   private static function parseOverride(string $text): ?array {
@@ -428,13 +483,26 @@ final class Layout {
    * @param string $text
    *   The arrangement text.
    *
-   * @return array{rows: list<list<string>>, widths: list<int>|null, kinds: list<string>|null}|null
+   * @return array{rows: list<list<string>>, widths: list<int>|null, kinds: list<string>|null, heights: list<string>|null}|null
    *   The arrangement, or NULL when it is invalid.
    */
   private static function parseArrangement(string $text): ?array {
-    $sections = explode('/', $text);
-    if (count($sections) > 2) {
-      return NULL;
+    $sections = array_map('trim', explode('/', $text));
+    // After the rows: the column widths, which start with a digit, then the
+    // row heights, which never do. Either may be left out.
+    $width_text = NULL;
+    $height_text = NULL;
+    foreach (array_slice($sections, 1) as $section) {
+      $is_widths = preg_match('/^[0-9]/', $section) === 1;
+      if ($height_text !== NULL || ($is_widths && $width_text !== NULL)) {
+        return NULL;
+      }
+      if ($is_widths) {
+        $width_text = $section;
+      }
+      else {
+        $height_text = $section;
+      }
     }
     $rows = [];
     foreach (preg_split('/\s*\|\s*/', trim($sections[0])) ?: [] as $row_text) {
@@ -461,9 +529,9 @@ final class Layout {
 
     $widths = NULL;
     $kinds = [];
-    if (isset($sections[1])) {
+    if ($width_text !== NULL) {
       $widths = [];
-      foreach (preg_split('/\s+/', trim($sections[1])) ?: [] as $width) {
+      foreach (preg_split('/\s+/', $width_text) ?: [] as $width) {
         if (!preg_match('/^([1-9][0-9]{0,3})(?::(' . self::KIND . '))?$/', $width, $match)) {
           return NULL;
         }
@@ -480,7 +548,23 @@ final class Layout {
     if ($kinds === NULL && $widths !== NULL && count(array_unique($widths)) === 1) {
       $widths = NULL;
     }
-    return ['rows' => $rows, 'widths' => $widths, 'kinds' => $kinds];
+    // A row is as tall as its content (a dot), as tall as the tallest row
+    // marked "equal", or at least a height with a name.
+    $heights = NULL;
+    if ($height_text !== NULL) {
+      $heights = [];
+      foreach (preg_split('/\s+/', $height_text) ?: [] as $height) {
+        if (!preg_match('/^(\.|' . self::KIND . ')$/', $height)) {
+          return NULL;
+        }
+        $heights[] = $height === '.' ? '' : $height;
+      }
+      if (count($heights) !== count($rows)) {
+        return NULL;
+      }
+      $heights = array_filter($heights) === [] ? NULL : $heights;
+    }
+    return ['rows' => $rows, 'widths' => $widths, 'kinds' => $kinds, 'heights' => $heights];
   }
 
   /**
@@ -524,7 +608,7 @@ final class Layout {
   /**
    * Serializes an arrangement in canonical spacing.
    *
-   * @param array{rows: list<list<string>>, widths: list<int>|null, kinds: list<string>|null} $arrangement
+   * @param array{rows: list<list<string>>, widths: list<int>|null, kinds: list<string>|null, heights: list<string>|null} $arrangement
    *   The arrangement.
    *
    * @return string
@@ -540,21 +624,32 @@ final class Layout {
       }
       $text .= ' / ' . implode(' ', $tokens);
     }
+    if (($arrangement['heights'] ?? NULL) !== NULL) {
+      $text .= ' / ' . implode(' ', array_map(
+        static fn (string $height): string => $height === '' ? '.' : $height,
+        $arrangement['heights'],
+      ));
+    }
     return $text;
   }
 
   /**
    * Builds the area and column declarations of an arrangement.
    *
-   * @param array{rows: list<list<string>>, widths: list<int>|null, kinds: list<string>|null} $arrangement
+   * @param array{rows: list<list<string>>, widths: list<int>|null, kinds: list<string>|null, heights: list<string>|null} $arrangement
    *   The arrangement.
    * @param array<string, string> $fixed
    *   The fixed widths a column can have, as CSS lengths keyed by name.
+   * @param array<string, string> $heights
+   *   The least heights a row can have, as CSS lengths keyed by name.
+   * @param bool $undo_rows
+   *   TRUE when an arrangement without row heights has to undo those of
+   *   another arrangement of the layout.
    *
    * @return string
    *   The declarations.
    */
-  private static function gridDeclarations(array $arrangement, array $fixed): string {
+  private static function gridDeclarations(array $arrangement, array $fixed, array $heights, bool $undo_rows): string {
     $areas = implode(' ', array_map(static fn(array $row): string => '"' . implode(' ', $row) . '"', $arrangement['rows']));
     if ($arrangement['widths'] === NULL) {
       $columns = 'repeat(' . count($arrangement['rows'][0]) . ',minmax(0,1fr))';
@@ -572,7 +667,20 @@ final class Layout {
       }
       $columns = implode(' ', $tracks);
     }
-    return 'grid-template-areas:' . $areas . ';grid-template-columns:' . $columns
+    $rows = $undo_rows ? ';grid-template-rows:none' : '';
+    if (($arrangement['heights'] ?? NULL) !== NULL) {
+      $tracks = [];
+      foreach ($arrangement['heights'] as $height) {
+        $tracks[] = match (TRUE) {
+          $height === self::EQUAL => 'minmax(4rem,1fr)',
+          // A name the grid does not know (any more) is a row like any other.
+          $height === '' || !isset($heights[$height]) => self::PLAIN_ROW,
+          default => 'minmax(var(--canvas-tiles-row-' . $height . ',' . $heights[$height] . '),auto)',
+        };
+      }
+      $rows = ';grid-template-rows:' . implode(' ', $tracks);
+    }
+    return 'grid-template-areas:' . $areas . ';grid-template-columns:' . $columns . $rows
       . ';--canvas-tiles-cols:' . count($arrangement['rows'][0]);
   }
 
@@ -581,7 +689,7 @@ final class Layout {
    *
    * @param string $selector
    *   The scope selector, with the leading dot.
-   * @param array{rows: list<list<string>>, widths: list<int>|null, kinds: list<string>|null} $arrangement
+   * @param array{rows: list<list<string>>, widths: list<int>|null, kinds: list<string>|null, heights: list<string>|null} $arrangement
    *   The arrangement.
    *
    * @return string

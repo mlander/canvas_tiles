@@ -25,6 +25,12 @@ props:
           fixed:
             icons: { label: 'Icons', width: 4rem }
             sidebar: { label: 'Sidebar', width: 20rem }
+        # A row can be given one of these heights, in place of short, medium
+        # and tall.
+        row_height:
+          least:
+            banner: { label: 'Banner', height: 12rem }
+            hero: { label: 'Hero', height: 70vh }
     aside_layout:
       type: string
       title: Aside layout

@@ -242,5 +242,117 @@
   {
     "input": "t1 t2 @small: t2 t1 / 4:Wide 8 @medium: 2",
     "normalized": "t1 t2 @medium: 2"
+  },
+  {
+    "input": "t1 t2 | t3 t4 / large .",
+    "normalized": "t1 t2 | t3 t4 / large ."
+  },
+  {
+    "input": "t1 t2 | t3 t4 / 6 3 / large .",
+    "normalized": "t1 t2 | t3 t4 / 6 3 / large ."
+  },
+  {
+    "input": "t1 t2 | t3 t4 / 6:small 3:fit / small medium",
+    "normalized": "t1 t2 | t3 t4 / 6:small 3:fit / small medium"
+  },
+  {
+    "input": "t1 t2 | t3 t4 / equal equal",
+    "normalized": "t1 t2 | t3 t4 / equal equal"
+  },
+  {
+    "input": "t1 t2 | t3 t4 / 6 3 / equal .",
+    "normalized": "t1 t2 | t3 t4 / 6 3 / equal ."
+  },
+  {
+    "input": "t1 t2 / tall_2",
+    "normalized": "t1 t2 / tall_2"
+  },
+  {
+    "input": "t1 t2|t3 t4 /large   .  @small: 1",
+    "normalized": "t1 t2 | t3 t4 / large . @small: 1"
+  },
+  {
+    "input": "t1 t2 @small: t2 t1 / large",
+    "normalized": "t1 t2 @small: t2 t1 / large"
+  },
+  {
+    "input": "t1 t2 | t3 t4 @small: t3 t4 | t1 t2 / 4 8 / equal large",
+    "normalized": "t1 t2 | t3 t4 @small: t3 t4 | t1 t2 / 4 8 / equal large"
+  },
+  {
+    "input": "t1 t2 | t3 t4 / . .",
+    "normalized": "t1 t2 | t3 t4"
+  },
+  {
+    "input": "t1 t2 / .",
+    "normalized": "t1 t2"
+  },
+  {
+    "input": "t1 t2 | t3 t4 / 6 6 / equal equal",
+    "normalized": "t1 t2 | t3 t4 / equal equal"
+  },
+  {
+    "input": "t1 t2 | t3 t4 / 6 6 / . .",
+    "normalized": "t1 t2 | t3 t4"
+  },
+  {
+    "input": "t1 t2 | t3 t4 / 6 3 / . .",
+    "normalized": "t1 t2 | t3 t4 / 6 3"
+  },
+  {
+    "input": "t1 t2 / large / 6 6",
+    "normalized": null
+  },
+  {
+    "input": "t1 t2 / 6 3 / 6 3",
+    "normalized": null
+  },
+  {
+    "input": "t1 t2 / large / small",
+    "normalized": null
+  },
+  {
+    "input": "t1 t2 | t3 t4 / large",
+    "normalized": null
+  },
+  {
+    "input": "t1 t2 | t3 t4 / 6 3 / large",
+    "normalized": null
+  },
+  {
+    "input": "t1 t2 / Large",
+    "normalized": null
+  },
+  {
+    "input": "t1 t2 / 9x",
+    "normalized": null
+  },
+  {
+    "input": "t1 t2 / aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "normalized": null
+  },
+  {
+    "input": "t1 t2 / large small",
+    "normalized": null
+  },
+  {
+    "input": "t1 t2 /",
+    "normalized": null
+  },
+  {
+    "input": "t1 t2 / 6 3 /",
+    "normalized": null
+  },
+  {
+    "input": "t1 t2 @small: t2 t1 / Large @medium: 2",
+    "normalized": "t1 t2 @medium: 2"
+  },
+  {
+    "input": "t1 t2 @small: t2 t1 / large / 4 8 @medium: 2",
+    "normalized": "t1 t2 @medium: 2"
+  },
+  {
+    "input": "t1 t2 | t3 t4 @small: t3 t4 | t1 t2 / large @medium: 2",
+    "normalized": "t1 t2 | t3 t4 @medium: 2"
   }
 ]

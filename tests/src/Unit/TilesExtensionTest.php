@@ -76,6 +76,26 @@ final class TilesExtensionTest extends UnitTestCase {
   }
 
   /**
+   * Builds a layout prop schema with least row heights.
+   *
+   * @param array<string, string> $heights
+   *   The heights keyed by name.
+   *
+   * @return array<string, mixed>
+   *   The schema of the prop.
+   */
+  private static function rowProp(array $heights): array {
+    $least = [];
+    foreach ($heights as $name => $height) {
+      $least[$name] = ['label' => ucfirst($name), 'height' => $height];
+    }
+    return [
+      '$ref' => LayoutType::REF,
+      LayoutType::SETTINGS => ['row_height' => ['least' => $least]],
+    ];
+  }
+
+  /**
    * Builds a component manager that knows one component.
    *
    * @param array<string, array<string, mixed>> $props
@@ -275,6 +295,85 @@ final class TilesExtensionTest extends UnitTestCase {
   public function testFunctionNeedsContext(): void {
     $functions = $this->extension->getFunctions();
     $this->assertTrue($functions[0]->needsContext());
+  }
+
+  /**
+   * The heights of the prop of the component are used for a named row.
+   */
+  public function testNamedRowUsesTheHeightOfTheProp(): void {
+    $extension = $this->extensionWith($this->managerWith(['layout' => self::rowProp(['banner' => '70vh'])]));
+    $layout = 't1 t2 | t3 t4 / banner .';
+    $style = (string) $extension->grid(self::context(['layout' => $layout]), $layout)['style'];
+    $this->assertStringContainsString(
+      'grid-template-rows:minmax(var(--canvas-tiles-row-banner,70vh),auto) var(--canvas-tiles-row,minmax(4rem,auto));',
+      $style,
+    );
+    // A built-in name the prop does not list is a plain row.
+    $built_in = 't1 t2 | t3 t4 / large .';
+    $style = (string) $extension->grid(self::context(['layout' => $built_in]), $built_in)['style'];
+    $this->assertStringNotContainsString('--canvas-tiles-row-large', $style);
+  }
+
+  /**
+   * A named row in an arrangement of a breakpoint looks up the prop as well.
+   */
+  public function testNamedRowInOverrideUsesTheHeightOfTheProp(): void {
+    $extension = $this->extensionWith($this->managerWith(['layout' => self::rowProp(['banner' => '70vh'])], 1));
+    $layout = 't1 t2 @small: t2 t1 / banner';
+    $style = (string) $extension->grid(self::context(['layout' => $layout]), $layout)['style'];
+    $this->assertStringContainsString('var(--canvas-tiles-row-banner,70vh)', $style);
+  }
+
+  /**
+   * Without a definition the built-in heights apply.
+   */
+  public function testNamedRowWithoutDefinitionUsesBuiltIns(): void {
+    $components = $this->createMock(ComponentPluginManager::class);
+    $components->method('getDefinition')->willReturn(FALSE);
+    $extension = $this->extensionWith($components);
+    $layout = 't1 t2 | t3 t4 / medium .';
+    $style = (string) $extension->grid(self::context(['layout' => $layout]), $layout)['style'];
+    $this->assertStringContainsString('var(--canvas-tiles-row-medium,16rem)', $style);
+  }
+
+  /**
+   * A prop with row heights leaves the fixed widths the built-in ones.
+   */
+  public function testRowPropKeepsBuiltInWidths(): void {
+    $extension = $this->extensionWith($this->managerWith(['layout' => self::rowProp(['banner' => '70vh'])]));
+    $layout = 't1 t2 | t3 t4 / 6:medium 6 / banner .';
+    $style = (string) $extension->grid(self::context(['layout' => $layout]), $layout)['style'];
+    $this->assertStringContainsString('min(100%,var(--canvas-tiles-column-medium,18rem))', $style);
+    $this->assertStringContainsString('var(--canvas-tiles-row-banner,70vh)', $style);
+  }
+
+  /**
+   * Rows of equal height need nothing from the component.
+   */
+  public function testEqualRowsDoNotLookUpTheComponent(): void {
+    $components = $this->createMock(ComponentPluginManager::class);
+    $components->expects($this->never())->method('getDefinition');
+    $extension = $this->extensionWith($components);
+    $layout = 't1 t2 | t3 t4 / equal equal';
+    $grid = $extension->grid(self::context(['layout' => $layout]), $layout);
+    $this->assertStringContainsString('grid-template-rows:minmax(4rem,1fr) minmax(4rem,1fr);', (string) $grid['style']);
+    $mixed = 't1 t2 | t3 t4 / equal .';
+    $extension->grid(self::context(['layout' => $mixed]), $mixed);
+    $extension->grid(self::context(['layout' => 't1 t2']), 't1 t2 @small: t2 t1 / equal');
+  }
+
+  /**
+   * The heights are part of what the class is made from.
+   */
+  public function testClassFollowsTheRowHeights(): void {
+    $layout = 't1 t2 | t3 t4 / banner .';
+    $low = $this->extensionWith($this->managerWith(['layout' => self::rowProp(['banner' => '50vh'])]));
+    $high = $this->extensionWith($this->managerWith(['layout' => self::rowProp(['banner' => '70vh'])]));
+    $context = self::context(['layout' => $layout]);
+    $a = $low->grid($context, $layout)['class'];
+    $b = $high->grid($context, $layout)['class'];
+    $this->assertNotSame($a, $b);
+    $this->assertSame($a, $low->grid($context, $layout)['class']);
   }
 
 }

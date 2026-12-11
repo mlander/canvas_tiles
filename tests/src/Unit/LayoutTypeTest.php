@@ -75,6 +75,22 @@ final class LayoutTypeTest extends UnitTestCase {
     $this->assertSame(0, \preg_match('{' . $pattern . '}', 't1 t2 / 6:fit:fit 6'));
     $this->assertSame(0, \preg_match('{' . $pattern . '}', 't1 t2 / 6:' . \str_repeat('a', 33) . ' 6'));
     $this->assertSame(0, \preg_match('{' . $pattern . '}', 't1 t2 @small: t2 t1 / 6 6:Wide'));
+    // Row heights come after the widths, which may be left out.
+    $this->assertSame(1, \preg_match('{' . $pattern . '}', 't1 t2 | t3 t4 / large .'));
+    $this->assertSame(1, \preg_match('{' . $pattern . '}', 't1 t2 | t3 t4 / 6 3 / equal equal'));
+    $this->assertSame(1, \preg_match('{' . $pattern . '}', 't1 t2 | t3 t4 / 6:fit 3 / tall_2 .'));
+    $this->assertSame(1, \preg_match('{' . $pattern . '}', 't1 t2 @small: t2 t1 / large @medium: 2'));
+    $this->assertSame(1, \preg_match('{' . $pattern . '}', 't1 t2 @small: t2 t1 / 4 8 / equal'));
+    $this->assertSame(1, \preg_match('{' . $pattern . '}', 't1 t2 / ' . \str_repeat('a', 32)));
+    $this->assertSame(0, \preg_match('{' . $pattern . '}', 't1 t2 / large / 6 6'));
+    $this->assertSame(0, \preg_match('{' . $pattern . '}', 't1 t2 / 6 6 / 6 6'));
+    $this->assertSame(0, \preg_match('{' . $pattern . '}', 't1 t2 / large / small'));
+    $this->assertSame(0, \preg_match('{' . $pattern . '}', 't1 t2 / Large'));
+    $this->assertSame(0, \preg_match('{' . $pattern . '}', 't1 t2 / 9x'));
+    $this->assertSame(0, \preg_match('{' . $pattern . '}', 't1 t2 / ' . \str_repeat('a', 33)));
+    $this->assertSame(0, \preg_match('{' . $pattern . '}', 't1 t2 /'));
+    $this->assertSame(0, \preg_match('{' . $pattern . '}', 't1 t2 @small: t2 t1 / Large'));
+    $this->assertSame(0, \preg_match('{' . $pattern . '}', 't1 t2 @small: t2 t1 / large / 4 8'));
   }
 
   /**

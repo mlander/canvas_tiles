@@ -21,9 +21,11 @@ Experimental. It needs Drupal 11.3 and Drupal Canvas, and does not patch Canvas.
 - **Canvas keeps working as usual.** Deleting, duplicating or dropping a
   component in a grid by hand keeps the grid in order, and one Undo reverts it.
 
-The `Tiles` component also has a gap, a row gap, a tile height (as tall as the
-content, every row as tall as the tallest, or a shape: square, 4 by 3, 16 by 9)
-and a content position (top,
+- **A height per row**: as tall as its content, as tall as the tallest row, or
+  at least short, medium or tall. Set under the diagram, one line per row.
+
+The `Tiles` component also has a gap, a row gap, a tile shape (none, square,
+4 by 3 or 16 by 9) and a content position (top,
 middle, bottom, top with the last item at the bottom, which lines up buttons
 across a row, or stretched to fill the tile).
 
@@ -147,6 +149,12 @@ layout:
       fixed:
         icons: { label: 'Icons', width: 4rem }
         sidebar: { label: 'Sidebar', width: 20rem }
+    # "least" lists the least heights a row can be given, in place of short,
+    # medium and tall: a name, a label for editors and a height.
+    row_height:
+      least:
+        banner: { label: 'Banner', height: 12rem }
+        hero: { label: 'Hero', height: 70vh }
     # How many columns and rows the default layout may have.
     columns: { min: 2, max: 4 }
     rows: { max: 3 }
@@ -165,6 +173,7 @@ layout:
       own_layout: false
       resize: false
       column_widths: false
+      row_heights: false
       merge: false
       swap: false
 ```
@@ -193,6 +202,25 @@ With `fixed` the grid offers its own list and no others.
 a component with two layout props that name different widths and may hold the
 same layout, pass the name of the prop: `canvas_tiles(main_layout, 'main_layout')`.
 
+### Row heights
+
+An editor can give a row a height of its own. Without `least` the choices are
+short, medium and tall (8rem, 16rem, 24rem). With `least` the grid offers its
+own list and no others. The rules are those of the fixed column widths:
+
+- The same names are allowed. `equal` is taken: it stands for a row as tall as
+  the tallest row set to equal.
+- The height is a number with `rem`, `em`, `px`, `vh`, `svh` or `dvh`.
+- A layout stores the name. A name that is removed shows as a row as tall as
+  its content.
+- Each height is the fallback of a CSS variable, `--canvas-tiles-row-<name>`.
+- A height is the least a row gets. A row grows when its content is taller.
+
+A row without a height of its own takes `--canvas-tiles-row`, which is
+`minmax(4rem, auto)` unless a style sheet sets it. The tile shapes of the
+`Tiles` component set it, so a shape and row heights work together: the shape
+applies to the rows the layout says nothing about.
+
 ### Classes for a grid of your own
 
 The `Tiles` component puts these classes on the grid element. A grid of your
@@ -202,8 +230,8 @@ own can use the same ones.
 |---|---|
 | `canvas-tiles--gap-small`, `-medium`, `-large` | The gap. |
 | `canvas-tiles--row-gap-none`, `-small`, `-medium`, `-large` | A row gap of its own. |
-| `canvas-tiles--rows-equal` | All rows as tall as the tallest. |
-| `canvas-tiles--rows-small`, `-medium`, `-large` | A least row height. Not offered by `Tiles`; for a grid of your own. |
+| `canvas-tiles--rows-equal` | All rows as tall as the tallest. Not offered by `Tiles`: an editor sets row heights in the layout. For a grid of your own. |
+| `canvas-tiles--rows-small`, `-medium`, `-large` | A least height for all rows. Also for a grid of your own. |
 | `canvas-tiles--rows-square`, `-4-3`, `-16-9` | A tile of one cell has this shape, unless its content is taller. This holds for columns of equal width and the default swipe width; rows are sized from the average column. |
 | `canvas-tiles--align-center`, `-bottom` | Where content sits in a tile. |
 | `canvas-tiles--align-last-bottom` | Content at the top, the last item of each tile at the bottom. |
@@ -240,7 +268,8 @@ other query is measured on the window. Later breakpoints win. The name
 | Variable | Default | Sets |
 |---|---|---|
 | `--canvas-tiles-gap-small`, `-medium`, `-large` | grow with the grid, up to 0.5rem, 1.5rem, 3rem | The gaps. |
-| `--canvas-tiles-row-small`, `-medium`, `-large` | 8rem, 16rem, 24rem | The least row heights. |
+| `--canvas-tiles-row-small`, `-medium`, `-large` | 8rem, 16rem, 24rem | The least row heights. A grid with heights of its own has one variable per name. |
+| `--canvas-tiles-row` | `minmax(4rem, auto)` | The height of a row without one of its own in the layout. |
 | `--canvas-tiles-fit-small`, `-medium`, `-large` | 12rem, 16rem, 24rem | The least column width where as many columns as fit are shown. |
 | `--canvas-tiles-column-small`, `-medium`, `-large` | 12rem, 18rem, 24rem | The width of a fixed column. A grid with fixed widths of its own has one variable per name. |
 | `--canvas-tiles-swipe-width` | 80% | The width of a tile in a row to swipe through. |
@@ -260,6 +289,11 @@ t1 t1 t2 | t3 t4 t2 / 6 3:fit 3 @medium: 2 @small: 1 reversed
 - **Column widths** may follow after ` / `, one whole number per column. A
   number may carry `:fit` (as wide as its content) or `:` and the name of a
   fixed width: `small`, `medium`, `large`, or a name the layout prop lists.
+- **Row heights** may follow after another ` / `, one per row: `.` for a row
+  as tall as its content, `equal` for a row as tall as the tallest row set to
+  equal, or the name of a least height: `small`, `medium`, `large`, or a name
+  the layout prop lists. Widths start with a digit and heights never do, so
+  either can be left out: `t1 t2 | t3 t4 / large .`.
 - **A part per breakpoint** may follow: ` @<name>: ` (the name in lower case
   letters, digits and `_`, starting with a letter) and then one of
   - another arrangement,

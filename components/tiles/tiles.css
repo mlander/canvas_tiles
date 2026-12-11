@@ -10,10 +10,13 @@
 .canvas-tiles {
   display: grid;
   gap: var(--canvas-tiles-gap);
-  grid-auto-rows: minmax(4rem, auto);
+  grid-auto-rows: var(--canvas-tiles-row);
   /* These are set on every grid, so a grid inside a tile does not take over
      the settings of the grid around it. */
   --canvas-tiles-gap: 0px;
+  /* The height of a row that has none of its own in the layout. The classes
+     below change it for the whole grid. */
+  --canvas-tiles-row: minmax(4rem, auto);
   /* The three gaps. They grow with the width of the grid, between a least
      and a most. A theme sets a gap of its own with --canvas-tiles-gap-small,
      -medium or -large. */
@@ -39,13 +42,14 @@
 .canvas-tiles--row-gap-medium { row-gap: var(--canvas-tiles-step-medium); }
 .canvas-tiles--row-gap-large { row-gap: var(--canvas-tiles-step-large); }
 
-/* Row height: as tall as the content, all as tall as the tallest row, or at
-   least a height the theme can set. The Tiles component does not offer the
-   least heights; they are for a grid of a theme. */
-.canvas-tiles--rows-equal { grid-auto-rows: minmax(4rem, 1fr); }
-.canvas-tiles--rows-small { grid-auto-rows: minmax(var(--canvas-tiles-row-small, 8rem), auto); }
-.canvas-tiles--rows-medium { grid-auto-rows: minmax(var(--canvas-tiles-row-medium, 16rem), auto); }
-.canvas-tiles--rows-large { grid-auto-rows: minmax(var(--canvas-tiles-row-large, 24rem), auto); }
+/* The height of all rows without one of their own: all as tall as the tallest
+   row, or at least a height the theme can set. The Tiles component offers
+   neither; an editor sets the height per row in the layout. These classes are
+   for a grid of a theme. */
+.canvas-tiles--rows-equal { --canvas-tiles-row: minmax(4rem, 1fr); }
+.canvas-tiles--rows-small { --canvas-tiles-row: minmax(var(--canvas-tiles-row-small, 8rem), auto); }
+.canvas-tiles--rows-medium { --canvas-tiles-row: minmax(var(--canvas-tiles-row-medium, 16rem), auto); }
+.canvas-tiles--rows-large { --canvas-tiles-row: minmax(var(--canvas-tiles-row-large, 24rem), auto); }
 
 /* Tile shape: a row is at least as tall as the shape asks for the width of a
    column, so a tile of one cell has that shape unless its content is taller.
@@ -57,7 +61,7 @@
 .canvas-tiles--rows-square,
 .canvas-tiles--rows-4-3,
 .canvas-tiles--rows-16-9 {
-  grid-auto-rows: minmax(calc(var(--canvas-tiles-col-width) / var(--canvas-tiles-ratio)), auto);
+  --canvas-tiles-row: minmax(calc(var(--canvas-tiles-col-width) / var(--canvas-tiles-ratio)), auto);
 }
 
 /* Where content sits in a tile that is taller than its content. A tile

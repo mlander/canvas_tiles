@@ -71,14 +71,23 @@ final class TilesExtension extends AbstractExtension {
     $layout = (is_string($value) ? Layout::parse($value) : NULL) ?? Layout::parse(Layout::DEFAULT);
     assert($layout instanceof Layout);
     $breakpoints = $this->breakpoints->all();
-    // Only a layout with a fixed column needs to know what the grid offers.
-    $fixed = $layout->hasFixedColumns() ? $this->fixedWidths($context, $value, $prop) : Layout::COLUMN;
-    $key = $layout->normalized() . '|' . json_encode($breakpoints) . '|' . json_encode($fixed);
+    // Only a layout that names a width or a height needs to know what the
+    // grid offers under that name.
+    $settings = $layout->hasFixedColumns() || $layout->hasRowHeights(TRUE)
+      ? $this->settings($context, $value, $prop)
+      : NULL;
+    $fixed = $settings === NULL
+      ? Layout::COLUMN
+      : array_column(GridSettings::fixedWidths($settings), 'width', 'name');
+    $heights = $settings === NULL
+      ? Layout::ROW
+      : array_column(GridSettings::rowHeights($settings), 'height', 'name');
+    $key = $layout->normalized() . '|' . json_encode($breakpoints) . '|' . json_encode([$fixed, $heights]);
     $class = 'canvas-tiles--' . substr(hash('sha256', $key), 0, 10);
     // The CSS holds only characters produced by Layout::toCss() and a media
     // query with braces, angle brackets and semicolons removed, so it cannot
     // close the style element or inject markup.
-    $style = Markup::create('<style>' . $layout->toCss($class, $breakpoints, $fixed) . '</style>');
+    $style = Markup::create('<style>' . $layout->toCss($class, $breakpoints, $fixed, $heights) . '</style>');
     $attributes = new Attribute(['class' => [$class]]);
     if ($layout->swipes()) {
       $attributes->setAttribute('tabindex', '0');
@@ -95,11 +104,12 @@ final class TilesExtension extends AbstractExtension {
   }
 
   /**
-   * Finds the fixed column widths of the grid a template is showing.
+   * Finds the settings of the grid a template is showing.
    *
-   * A layout names a fixed width; what the name stands for is written on the
-   * layout prop of the component. Core puts the ID of the component in the
-   * attributes of its template, which is how the prop is found from here.
+   * A layout names a fixed width or a row height; what the name stands for is
+   * written on the layout prop of the component. Core puts the ID of the
+   * component in the attributes of its template, which is how the prop is
+   * found from here.
    *
    * @param array $context
    *   The variables of the template.
@@ -108,30 +118,25 @@ final class TilesExtension extends AbstractExtension {
    * @param string|null $prop
    *   The name of the layout prop, when the template gives it.
    *
-   * @return array<string, string>
-   *   CSS lengths keyed by the name of the fixed width. The widths every
-   *   grid has when the component or the prop cannot be found.
+   * @return array|null
+   *   The settings the layout prop carries, or NULL when the component or the
+   *   prop cannot be found.
    */
-  private function fixedWidths(array $context, mixed $value, ?string $prop): array {
+  private function settings(array $context, mixed $value, ?string $prop): ?array {
     $attributes = $context['attributes'] ?? NULL;
     $id = $attributes instanceof Attribute && $attributes->offsetExists('data-component-id')
       ? (string) $attributes->offsetGet('data-component-id')
       : '';
     $definition = $id === '' ? NULL : $this->components->getDefinition($id, FALSE);
-    $settings = NULL;
     foreach ($definition['props']['properties'] ?? [] as $name => $schema) {
       if (!is_array($schema) || !LayoutType::matches($schema)) {
         continue;
       }
       if ($prop === NULL ? ($context[$name] ?? NULL) === $value : $prop === $name) {
-        $settings = LayoutType::settings($schema);
-        break;
+        return LayoutType::settings($schema);
       }
     }
-    if ($settings === NULL) {
-      return Layout::COLUMN;
-    }
-    return array_column(GridSettings::fixedWidths($settings), 'width', 'name');
+    return NULL;
   }
 
 }

@@ -26,6 +26,7 @@ final class GridSettings {
     'own_layout',
     'resize',
     'column_widths',
+    'row_heights',
     'merge',
     'swap',
   ];
@@ -34,6 +35,11 @@ final class GridSettings {
    * The labels of the fixed column widths a grid has without its own.
    */
   private const FIXED_LABELS = ['small' => 'narrow', 'medium' => 'medium', 'large' => 'wide'];
+
+  /**
+   * The labels of the least row heights a grid has without its own.
+   */
+  private const ROW_LABELS = ['small' => 'short', 'medium' => 'medium', 'large' => 'tall'];
 
   /**
    * Reads the fixed widths a column of a grid can have.
@@ -50,32 +56,73 @@ final class GridSettings {
    *   The fixed widths, in the order the prop lists them.
    */
   public static function fixedWidths(array $config): array {
-    $own = $config['column_width']['fixed'] ?? NULL;
-    $fixed = [];
+    return self::sizes($config['column_width']['fixed'] ?? NULL, 'width', Layout::COLUMN, self::FIXED_LABELS, ['fit'], 'rem|em|px|ch|%');
+  }
+
+  /**
+   * Reads the least heights a row of a grid can have.
+   *
+   * A layout prop lists them under "row_height: least", keyed by a name, each
+   * with a label and a height. They replace short, medium and tall. A height
+   * is a number with rem, em, px, vh, svh or dvh; anything else is left out.
+   *
+   * @param array $config
+   *   The settings the layout prop carries.
+   *
+   * @return list<array{name: string, label: string, height: string}>
+   *   The heights, in the order the prop lists them.
+   */
+  public static function rowHeights(array $config): array {
+    return self::sizes($config['row_height']['least'] ?? NULL, 'height', Layout::ROW, self::ROW_LABELS, [Layout::EQUAL], 'rem|em|px|vh|svh|dvh');
+  }
+
+  /**
+   * Reads a list of sizes with a name, a label and a length.
+   *
+   * @param mixed $own
+   *   The sizes a layout prop lists, keyed by name: a length, or a label and
+   *   a length. Anything but an array stands for the sizes every grid has.
+   * @param string $key
+   *   The key of the length: "width" or "height".
+   * @param array<string, string> $defaults
+   *   The lengths every grid has, keyed by name.
+   * @param array<string, string> $labels
+   *   The labels of those lengths.
+   * @param list<string> $taken
+   *   Names with a meaning of their own.
+   * @param string $units
+   *   The units a length may have, separated by "|".
+   *
+   * @return list<array<string, string>>
+   *   The sizes, in the order they are listed. A size with a name or a length
+   *   that is not valid is left out, since both end up in a style element.
+   */
+  private static function sizes(mixed $own, string $key, array $defaults, array $labels, array $taken, string $units): array {
+    $sizes = [];
     if (!\is_array($own)) {
-      foreach (Layout::COLUMN as $name => $width) {
-        $fixed[] = ['name' => $name, 'label' => self::FIXED_LABELS[$name], 'width' => $width];
+      foreach ($defaults as $name => $length) {
+        $sizes[] = ['name' => $name, 'label' => $labels[$name], $key => $length];
       }
-      return $fixed;
+      return $sizes;
     }
+    // A number above zero with a unit, and nothing else.
+    $pattern = '/^(?!0+(?:\.0+)?[a-z%])[0-9]{1,4}(?:\.[0-9]{1,3})?(?:' . $units . ')$/';
     foreach ($own as $name => $size) {
-      $width = \is_array($size) ? ($size['width'] ?? NULL) : $size;
+      $length = \is_array($size) ? ($size[$key] ?? NULL) : $size;
       $label = \is_array($size) ? ($size['label'] ?? NULL) : NULL;
-      if (!\is_string($name) || $name === 'fit' || !\preg_match('/^' . Layout::KIND . '$/', $name)) {
+      if (!\is_string($name) || \in_array($name, $taken, TRUE) || !\preg_match('/^' . Layout::KIND . '$/', $name)) {
         continue;
       }
-      // A number above zero with a unit, and nothing else.
-      $length = '/^(?!0+(?:\.0+)?[a-z%])[0-9]{1,4}(?:\.[0-9]{1,3})?(?:rem|em|px|ch|%)$/';
-      if (!\is_string($width) || !\preg_match($length, $width)) {
+      if (!\is_string($length) || !\preg_match($pattern, $length)) {
         continue;
       }
-      $fixed[] = [
+      $sizes[] = [
         'name' => $name,
         'label' => \is_string($label) && $label !== '' ? $label : $name,
-        'width' => $width,
+        $key => $length,
       ];
     }
-    return $fixed;
+    return $sizes;
   }
 
   /**
@@ -92,7 +139,7 @@ final class GridSettings {
    * @param list<string> $slots
    *   The slot names of the component.
    *
-   * @return list<array{prop: string, slot: string, units: int, tile: string|null, columns: array{min: int, max: int}, rows: array{min: int, max: int|null}, column_width: array{min: int, fixed: list<array{name: string, label: string, width: string}>}, presets: list<array{label: string, layout: string}>|null, editor: array<string, bool>}>
+   * @return list<array{prop: string, slot: string, units: int, tile: string|null, columns: array{min: int, max: int}, rows: array{min: int, max: int|null}, column_width: array{min: int, fixed: list<array{name: string, label: string, width: string}>}, row_height: array{least: list<array{name: string, label: string, height: string}>}, presets: list<array{label: string, layout: string}>|null, editor: array<string, bool>}>
    *   The settings per grid, complete and within bounds. "tile" is the
    *   component as the theme wrote it.
    */
@@ -162,6 +209,7 @@ final class GridSettings {
       'columns' => ['min' => $min_columns, 'max' => \min($most_columns, $max_columns)],
       'rows' => ['min' => $min_rows, 'max' => $number($config['rows']['max'] ?? NULL, $min_rows, 1000)],
       'column_width' => ['min' => $least, 'fixed' => self::fixedWidths($config)],
+      'row_height' => ['least' => self::rowHeights($config)],
       'presets' => $presets,
       'editor' => \array_combine(self::EDITOR_PARTS, \array_map(
         static fn (string $part): bool => ($config['editor'][$part] ?? TRUE) !== FALSE,

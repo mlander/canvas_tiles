@@ -27,10 +27,12 @@
  * Drupal\canvas_tiles\Layout reads the same strings the same way on the
  * server. The two share the cases in tests/fixtures/layouts.json.
  *
- * A model is { rows: number[][], cols?: number[], kinds?: string[] } holding
- * the tile number of each cell, or 0 for an empty cell, the column widths when
- * they differ and the kind of each column (an empty string for a share of the
- * width) when any column has one. Kinds always come with widths.
+ * A model is { rows: number[][], cols?: number[], kinds?: string[],
+ * heights?: string[] } holding the tile number of each cell, or 0 for an empty
+ * cell, the column widths when they differ, the kind of each column (an empty
+ * string for a share of the width) when any column has one, and the height of
+ * each row (an empty string for as tall as its content) when any row has one.
+ * Kinds always come with widths.
  * Operations return a change { model, plan }. The new model is always
  * canonical (tiles numbered in reading order). The plan tells the caller what
  * to do with the child components: plan.tiles[i] describes new tile i + 1
@@ -62,6 +64,10 @@
   // What a column can be besides a share of the width, where a grid names
   // no fixed widths of its own.
   const KINDS = ['fit', 'small', 'medium', 'large'];
+  // The height of a row: a dot for as tall as its content, else a name.
+  const HEIGHT_PATTERN = /^(\.|[a-z][a-z0-9_]{0,31})$/;
+  // A row as tall as the tallest row marked this way.
+  const EQUAL = 'equal';
   // A name starts with a letter, so no name reads as a number.
   const NAME_PATTERN = /^([a-z][a-z0-9_]*):\s*(.+)$/;
 
@@ -125,27 +131,40 @@
     return cols && kinds && kinds.some((k) => k !== '') ? kinds.slice() : undefined;
   }
 
+  /** Row heights, or undefined when every row is as tall as its content. */
+  function tidyHeights(rows, heights) {
+    return heights && heights.length === rows.length && heights.some((k) => k !== '') ? heights.slice() : undefined;
+  }
+
   /**
    * A model of the given rows, with column widths when they differ or when a
-   * column has a kind, and the kinds when there are any.
+   * column has a kind, the kinds when there are any, and the row heights when
+   * a row has one.
    */
-  function build(rows, cols, kinds) {
+  function build(rows, cols, kinds, heights) {
     const model = { rows };
     const types = tidyKinds(cols, kinds);
     const widths = types ? cols.slice() : tidyCols(cols);
+    const tall = tidyHeights(rows, heights);
     if (widths) {
       model.cols = widths;
     }
     if (types) {
       model.kinds = types;
     }
+    if (tall) {
+      model.heights = tall;
+    }
     return model;
   }
 
-  /** Gives a change the column widths and kinds that belong to its new model. */
-  function keep(change, cols, kinds) {
+  /**
+   * Gives a change the column widths, kinds and row heights that belong to its
+   * new model.
+   */
+  function keep(change, cols, kinds, heights) {
     if (change) {
-      change.model = build(change.model.rows, cols, kinds);
+      change.model = build(change.model.rows, cols, kinds, heights);
     }
     return change;
   }
@@ -161,8 +180,21 @@
       return null;
     }
     const parts = str.trim().split(/\s*\/\s*/);
-    if (parts.length > 2) {
-      return null;
+    // After the rows: the column widths, which start with a digit, then the
+    // row heights, which never do. Either may be left out.
+    let widthText = null;
+    let heightText = null;
+    for (const part of parts.slice(1)) {
+      const isWidths = /^[0-9]/.test(part);
+      if (heightText !== null || (isWidths && widthText !== null)) {
+        return null;
+      }
+      if (isWidths) {
+        widthText = part;
+      }
+      else {
+        heightText = part;
+      }
     }
     const rows = [];
     for (const rowStr of parts[0].split(/\s*\|\s*/)) {
@@ -191,26 +223,35 @@
     if (!tilesAreRects(rows) || boxes(rows).length === 0) {
       return null;
     }
-    if (parts.length === 1) {
-      return { rows };
+    let heights;
+    if (heightText !== null) {
+      const names = heightText.split(/\s+/);
+      if (names.length !== rows.length || !names.every((name) => HEIGHT_PATTERN.test(name))) {
+        return null;
+      }
+      heights = names.map((name) => (name === '.' ? '' : name));
     }
-    const tokens = parts[1].split(/\s+/);
+    if (widthText === null) {
+      return build(rows, undefined, undefined, heights);
+    }
+    const tokens = widthText.split(/\s+/);
     if (tokens.length !== width || !tokens.every((w) => WIDTH_PATTERN.test(w))) {
       return null;
     }
     const matches = tokens.map((w) => WIDTH_PATTERN.exec(w));
-    return build(rows, matches.map((m) => parseInt(m[1], 10)), matches.map((m) => m[2] || ''));
+    return build(rows, matches.map((m) => parseInt(m[1], 10)), matches.map((m) => m[2] || ''), heights);
   }
 
   function serialize(model) {
     const rows = model.rows
       .map((row) => row.map((n) => (n === 0 ? '.' : 't' + n)).join(' '))
       .join(' | ');
+    const heights = model.heights ? ' / ' + model.heights.map((name) => name || '.').join(' ') : '';
     if (!model.cols) {
-      return rows;
+      return rows + heights;
     }
     const widths = model.cols.map((w, i) => (model.kinds && model.kinds[i] ? w + ':' + model.kinds[i] : String(w)));
-    return rows + ' / ' + widths.join(' ');
+    return rows + ' / ' + widths.join(' ') + heights;
   }
 
   /**
@@ -371,7 +412,7 @@
 
   /** Renumbers tiles 1..count in reading order of their top-left cells. */
   function canonical(model) {
-    return build(finish(model.rows, {}, []).model.rows, model.cols, model.kinds);
+    return build(finish(model.rows, {}, []).model.rows, model.cols, model.kinds, model.heights);
   }
 
   /**
@@ -408,7 +449,7 @@
         matrix[y][x] = survivor;
       }
     }
-    return keep(finish(matrix, { [survivor]: found.slice(1) }, []), model.cols, model.kinds);
+    return keep(finish(matrix, { [survivor]: found.slice(1) }, []), model.cols, model.kinds, model.heights);
   }
 
   function findTile(model, n) {
@@ -435,7 +476,7 @@
         }
       }
     }
-    return keep(finish(matrix, {}, []), model.cols, model.kinds);
+    return keep(finish(matrix, {}, []), model.cols, model.kinds, model.heights);
   }
 
   function addRow(model) {
@@ -446,7 +487,10 @@
       row.push(-i);
     }
     matrix.push(row);
-    return keep(finish(matrix, {}, []), model.cols, model.kinds);
+    // Where every row has the same height, the new row takes it too.
+    const heights = model.heights
+      && model.heights.concat(model.heights.every((name) => name === model.heights[0]) ? model.heights[0] : '');
+    return keep(finish(matrix, {}, []), model.cols, model.kinds, heights);
   }
 
   function addColumn(model, least) {
@@ -456,7 +500,7 @@
     const matrix = cloneRows(model.rows);
     matrix.forEach((row, i) => row.push(-(i + 1)));
     const next = widen(model.cols, least, model.kinds);
-    return keep(finish(matrix, {}, []), next, model.kinds ? model.kinds.concat('') : undefined);
+    return keep(finish(matrix, {}, []), next, model.kinds ? model.kinds.concat('') : undefined, model.heights);
   }
 
   function removeRow(model, index) {
@@ -468,7 +512,8 @@
       .map((t) => t.n);
     const matrix = cloneRows(model.rows);
     matrix.splice(index, 1);
-    return keep(finish(matrix, {}, removed), model.cols, model.kinds);
+    const heights = model.heights && model.heights.filter((_, i) => i !== index);
+    return keep(finish(matrix, {}, removed), model.cols, model.kinds, heights);
   }
 
   function removeColumn(model, index) {
@@ -480,7 +525,7 @@
       .map((t) => t.n);
     const matrix = cloneRows(model.rows);
     matrix.forEach((row) => row.splice(index, 1));
-    return keep(finish(matrix, {}, removed), narrow(model.cols, index), dropKind(model.kinds, index));
+    return keep(finish(matrix, {}, removed), narrow(model.cols, index), dropKind(model.kinds, index), model.heights);
   }
 
   /**
@@ -505,7 +550,7 @@
     if (old.length > total) {
       absorbMap[old[total - 1]] = old.slice(total);
     }
-    return keep(finish(matrix, absorbMap, []), target.cols, target.kinds);
+    return keep(finish(matrix, absorbMap, []), target.cols, target.kinds, target.heights);
   }
 
   /** Exchanges the places of two tiles. */
@@ -519,7 +564,7 @@
       }
       return n === b ? a : n;
     }));
-    return keep(finish(matrix, {}, []), model.cols, model.kinds);
+    return keep(finish(matrix, {}, []), model.cols, model.kinds, model.heights);
   }
 
   /* ---- Column widths --------------------------------------------------- */
@@ -606,12 +651,47 @@
     }
     cols[index] = left;
     cols[index + 1] = pair - left;
-    return build(cloneRows(model.rows), cols, model.kinds);
+    return build(cloneRows(model.rows), cols, model.kinds, model.heights);
   }
 
   /** The same arrangement with equally wide columns. */
   function equalColumns(model) {
-    return { rows: cloneRows(model.rows) };
+    return build(cloneRows(model.rows), undefined, undefined, model.heights);
+  }
+
+  /** The height of every row; an empty string for as tall as its content. */
+  function rowHeights(model) {
+    return model.heights ? model.heights.slice() : model.rows.map(() => '');
+  }
+
+  /**
+   * Gives one row a height, or an empty string for as tall as its content.
+   *
+   * Returns the new model, or null when the row is unknown, the height is not
+   * a name or nothing changes.
+   */
+  function setRowHeight(model, index, height) {
+    const count = model.rows.length;
+    if (!Number.isInteger(index) || index < 0 || index >= count || (height !== '' && !KIND_PATTERN.test(height))) {
+      return null;
+    }
+    const next = rowHeights(model);
+    if (next[index] === height) {
+      return null;
+    }
+    next[index] = height;
+    return build(cloneRows(model.rows), model.cols, model.kinds, next);
+  }
+
+  /**
+   * Gives every row the same height: "equal" for as tall as the tallest row,
+   * or an empty string for as tall as its content. Null when nothing changes.
+   */
+  function setRowHeights(model, height) {
+    if (rowHeights(model).every((name) => name === height)) {
+      return null;
+    }
+    return build(cloneRows(model.rows), model.cols, model.kinds, model.rows.map(() => height));
   }
 
   /** The kind of every column; an empty string for a share of the width. */
@@ -640,7 +720,7 @@
       return null;
     }
     next[index] = kind;
-    return build(cloneRows(model.rows), cols, next);
+    return build(cloneRows(model.rows), cols, next, model.heights);
   }
 
   /* ---- Breakpoint overrides -------------------------------------------- */
@@ -658,10 +738,12 @@
 
   /** Drops rows and columns that hold no tile; null when no tile is left. */
   function tidy(model) {
-    let rows = model.rows.filter((row) => row.some((n) => n !== 0));
+    const filled = (row) => row.some((n) => n !== 0);
+    let rows = model.rows.filter(filled);
     if (!rows.length) {
       return null;
     }
+    const heights = model.heights && model.heights.filter((_, i) => filled(model.rows[i]));
     let cols = model.cols;
     let types = model.kinds;
     for (let c = rows[0].length - 1; c >= 0 && rows[0].length > 1; c--) {
@@ -671,7 +753,7 @@
         types = dropKind(types, c);
       }
     }
-    return build(rows, cols, types);
+    return build(rows, cols, types, heights);
   }
 
   /**
@@ -687,7 +769,8 @@
         numbers[t.from] = i + 1;
       }
     });
-    return tidy(build(model.rows.map((row) => row.map((n) => numbers[n] || 0)), model.cols, model.kinds));
+    const rows = model.rows.map((row) => row.map((n) => numbers[n] || 0));
+    return tidy(build(rows, model.cols, model.kinds, model.heights));
   }
 
   /** Applies a change of the default arrangement to a whole layout. */
@@ -714,11 +797,11 @@
       const free = row.indexOf(0);
       if (free !== -1) {
         row[free] = n;
-        return build(rows, model.cols, model.kinds);
+        return build(rows, model.cols, model.kinds, model.heights);
       }
     }
     rows.push(rows[0].map(() => n));
-    return build(rows, model.cols, model.kinds);
+    return build(rows, model.cols, model.kinds, model.heights && model.heights.concat(''));
   }
 
   /**
@@ -783,7 +866,9 @@
     }
     const numbers = change.plan.tiles.map((t) => t.from || free.shift() || 0);
     const rows = change.model.rows.map((row) => row.map((k) => (k === 0 ? 0 : numbers[k - 1])));
-    return rows.some((row) => row.some((n) => n !== 0)) ? build(rows, change.model.cols, change.model.kinds) : null;
+    return rows.some((row) => row.some((n) => n !== 0))
+      ? build(rows, change.model.cols, change.model.kinds, change.model.heights)
+      : null;
   }
 
   /**
@@ -843,6 +928,7 @@
     merge, canSplit, split, addRow, addColumn, removeRow, removeColumn,
     applyPreset, swap,
     shares, resizeColumn, equalColumns, kinds, setColumnKind, COLUMN_KINDS: KINDS,
+    rowHeights, setRowHeight, setRowHeights, EQUAL,
     applyBase, remap, place, unplaced, flow, orderDiffers, follow, fromsOf,
   };
 });

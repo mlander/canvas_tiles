@@ -597,6 +597,179 @@ test('follow gives a tile dropped in by hand a place', () => {
   assert.strictEqual(M.serializeLayout(M.follow(full, [1, 2, 3])), 't1 t2 | t3 t3 @small: t3 | t1 | t2');
 });
 
+test('row heights parse, serialize and reject what they should', () => {
+  const heights = p('t1 t2 | t3 t4 / large .');
+  assert.deepStrictEqual(heights.heights, ['large', '']);
+  assert.strictEqual(heights.cols, undefined);
+  assert.strictEqual(s(heights), 't1 t2 | t3 t4 / large .');
+  const both = p('t1 t2 | t3 t4 / 6 3 / equal small');
+  assert.deepStrictEqual(both.cols, [6, 3]);
+  assert.deepStrictEqual(both.heights, ['equal', 'small']);
+  assert.strictEqual(s(both), 't1 t2 | t3 t4 / 6 3 / equal small');
+  const kinds = p('t1 t2 | t3 t4 / 6:fit 3 / tall_2 .');
+  assert.deepStrictEqual(kinds.kinds, ['fit', '']);
+  assert.strictEqual(s(kinds), 't1 t2 | t3 t4 / 6:fit 3 / tall_2 .');
+  // Equal widths drop, the heights stay.
+  assert.strictEqual(s(p('t1 t2 | t3 t4 / 6 6 / equal equal')), 't1 t2 | t3 t4 / equal equal');
+  // Only dots are no heights.
+  assert.strictEqual(p('t1 t2 | t3 t4 / . .').heights, undefined);
+  assert.strictEqual(s(p('t1 t2 | t3 t4 / 6 3 / . .')), 't1 t2 | t3 t4 / 6 3');
+  // A model without heights has none.
+  assert.strictEqual(p('t1 t2').heights, undefined);
+  for (const str of [
+    't1 t2 / large / 6 6', 't1 t2 / 6 3 / 6 3', 't1 t2 / large / small', 't1 t2 | t3 t4 / large',
+    't1 t2 / large small', 't1 t2 / Large', 't1 t2 / 9x', 't1 t2 / ' + 'a'.repeat(33), 't1 t2 /',
+    't1 t2 | t3 t4 / 6 3 / large',
+  ]) {
+    assert.strictEqual(p(str), null, str);
+  }
+  assert.strictEqual(s(p('t1 t2 / ' + 'a'.repeat(32))), 't1 t2 / ' + 'a'.repeat(32));
+  assert.strictEqual(M.EQUAL, 'equal');
+});
+
+test('rowHeights lists one entry per row', () => {
+  assert.deepStrictEqual(M.rowHeights(p('t1 t2 | t3 t4 | t5 t6')), ['', '', '']);
+  assert.deepStrictEqual(M.rowHeights(p('t1 t2 | t3 t4 / large .')), ['large', '']);
+  // The list is a copy.
+  const m = p('t1 t2 | t3 t4 / large .');
+  M.rowHeights(m).push('x');
+  assert.deepStrictEqual(m.heights, ['large', '']);
+});
+
+test('setRowHeight sets and clears the height of a row', () => {
+  const m = p('t1 t2 | t3 t4');
+  assert.strictEqual(s(M.setRowHeight(m, 0, 'large')), 't1 t2 | t3 t4 / large .');
+  assert.strictEqual(s(M.setRowHeight(m, 1, 'equal')), 't1 t2 | t3 t4 / . equal');
+  assert.strictEqual(s(M.setRowHeight(m, 1, 'tall_2')), 't1 t2 | t3 t4 / . tall_2');
+  // The model it was given is not touched.
+  assert.strictEqual(m.heights, undefined);
+  // Clearing the last height drops the heights.
+  const one = M.setRowHeight(p('t1 t2 | t3 t4 / large .'), 0, '');
+  assert.strictEqual(s(one), 't1 t2 | t3 t4');
+  assert.strictEqual(one.heights, undefined);
+  // The widths stay.
+  assert.strictEqual(s(M.setRowHeight(p('t1 t2 | t3 t4 / 6:fit 3'), 1, 'small')), 't1 t2 | t3 t4 / 6:fit 3 / . small');
+  // An invalid name, an unknown row or no change gives null.
+  for (const name of ['Large', '9x', 'a b', 'a-b', '.', 'a'.repeat(33), 'x;y']) {
+    assert.strictEqual(M.setRowHeight(m, 0, name), null, name);
+  }
+  assert.strictEqual(M.setRowHeight(m, 2, 'large'), null);
+  assert.strictEqual(M.setRowHeight(m, -1, 'large'), null);
+  assert.strictEqual(M.setRowHeight(m, 0.5, 'large'), null);
+  assert.strictEqual(M.setRowHeight(m, '0', 'large'), null);
+  assert.strictEqual(M.setRowHeight(m, 0, ''), null);
+  assert.strictEqual(M.setRowHeight(p('t1 t2 | t3 t4 / large .'), 0, 'large'), null);
+});
+
+test('setRowHeights sets every row', () => {
+  const m = p('t1 t2 | t3 t4 / large .');
+  assert.strictEqual(s(M.setRowHeights(m, 'equal')), 't1 t2 | t3 t4 / equal equal');
+  assert.strictEqual(s(M.setRowHeights(p('t1 t2 | t3 t4'), 'medium')), 't1 t2 | t3 t4 / medium medium');
+  const cleared = M.setRowHeights(m, '');
+  assert.strictEqual(s(cleared), 't1 t2 | t3 t4');
+  assert.strictEqual(cleared.heights, undefined);
+  assert.strictEqual(s(M.setRowHeights(p('t1 t2 | t3 t4 / 6 3'), 'equal')), 't1 t2 | t3 t4 / 6 3 / equal equal');
+  // Nothing changes: null.
+  assert.strictEqual(M.setRowHeights(p('t1 t2 | t3 t4'), ''), null);
+  assert.strictEqual(M.setRowHeights(p('t1 t2 | t3 t4 / equal equal'), 'equal'), null);
+});
+
+test('operations carry row heights along', () => {
+  const m = p('t1 t2 | t3 t4 | t5 t6 / large . equal');
+  // Merge, split, swap keep the heights.
+  assert.strictEqual(s(M.merge(m, { r0: 0, c0: 0, r1: 0, c1: 1 }).model), 't1 t1 | t2 t3 | t4 t5 / large . equal');
+  const wide = p('t1 t1 | t2 t3 / large .');
+  assert.strictEqual(s(M.split(wide, 1).model), 't1 t2 | t3 t4 / large .');
+  assert.strictEqual(s(M.swap(m, 1, 6).model), 't1 t2 | t3 t4 | t5 t6 / large . equal');
+  // Column operations keep the heights.
+  const cols = p('t1 t2 t3 | t4 t5 t6 / 6 3 3 / large .');
+  assert.strictEqual(s(M.addColumn(cols).model), 't1 t2 t3 t4 | t5 t6 t7 t8 / large .');
+  assert.strictEqual(s(M.removeColumn(cols, 2).model), 't1 t2 | t3 t4 / large .');
+  assert.strictEqual(s(M.removeColumn(cols, 0).model), 't1 t2 | t3 t4 / 9 3 / large .');
+  assert.strictEqual(s(M.addColumn(p('t1 t2 | t3 t4 / equal .')).model), 't1 t2 t3 | t4 t5 t6 / equal .');
+  assert.strictEqual(s(M.resizeColumn(cols, 0, 1)), 't1 t2 t3 | t4 t5 t6 / 7 2 3 / large .');
+  assert.strictEqual(s(M.setColumnKind(cols, 2, 'fit', 3)), 't1 t2 t3 | t4 t5 t6 / 6 3 3:fit / large .');
+  assert.strictEqual(s(M.equalColumns(cols)), 't1 t2 t3 | t4 t5 t6 / large .');
+  assert.strictEqual(s(M.equalColumns(p('t1 t2 | t3 t4 / 6 3 / . .'))), 't1 t2 | t3 t4');
+  // A preset takes its own heights, or none.
+  assert.strictEqual(s(M.applyPreset(m, 't1 t2 | t3 t4 / . equal').model), 't1 t2 | t3 t4 / . equal');
+  assert.strictEqual(s(M.applyPreset(m, 't1 t2 | t3 t4').model), 't1 t2 | t3 t4');
+  assert.strictEqual(s(M.applyPreset(p('t1 t2 | t3 t4'), 't1 t2 | t3 t4 / 6 3 / large small').model), 't1 t2 | t3 t4 / 6 3 / large small');
+  assert.strictEqual(s(M.canonical(p('t2 t1 | t3 t4 / large .'))), 't1 t2 | t3 t4 / large .');
+});
+
+test('addRow gives the new row the shared height or none', () => {
+  // Rows that differ: the new row is as tall as its content.
+  assert.strictEqual(s(M.addRow(p('t1 t2 | t3 t4 / large .')).model), 't1 t2 | t3 t4 | t5 t6 / large . .');
+  // Rows that share a height: the new row takes it.
+  assert.strictEqual(s(M.addRow(p('t1 t2 | t3 t4 / equal equal')).model), 't1 t2 | t3 t4 | t5 t6 / equal equal equal');
+  assert.strictEqual(s(M.addRow(p('t1 t2 | t3 t4 / large large')).model), 't1 t2 | t3 t4 | t5 t6 / large large large');
+  assert.strictEqual(s(M.addRow(p('t1 t2 / equal')).model), 't1 t2 | t3 t4 / equal equal');
+  // Without heights there are none to take.
+  assert.strictEqual(M.addRow(p('t1 t2 | t3 t4')).model.heights, undefined);
+  assert.strictEqual(s(M.addRow(p('t1 t2 | t3 t4 / 6 3 / large .')).model), 't1 t2 | t3 t4 | t5 t6 / 6 3 / large . .');
+});
+
+test('removeRow drops the height of the row', () => {
+  const m = p('t1 t2 | t3 t4 | t5 t6 / large . equal');
+  assert.strictEqual(s(M.removeRow(m, 0).model), 't1 t2 | t3 t4 / . equal');
+  assert.strictEqual(s(M.removeRow(m, 1).model), 't1 t2 | t3 t4 / large equal');
+  assert.strictEqual(s(M.removeRow(m, 2).model), 't1 t2 | t3 t4 / large .');
+  // The last height goes with its row.
+  const gone = M.removeRow(p('t1 t2 | t3 t4 | t5 t6 / . . large'), 2).model;
+  assert.strictEqual(s(gone), 't1 t2 | t3 t4');
+  assert.strictEqual(gone.heights, undefined);
+  assert.strictEqual(s(M.removeRow(p('t1 t2 | t3 t4 / 6 3 / large .'), 1).model), 't1 t2 / 6 3 / large');
+});
+
+test('breakpoint helpers carry row heights along', () => {
+  const l = M.parseLayout('t1 t2 | t3 t4 / large . @small: t4 t3 | t2 t1 / equal small');
+  assert.strictEqual(M.serializeLayout(l), 't1 t2 | t3 t4 / large . @small: t4 t3 | t2 t1 / equal small');
+  // remap keeps the heights of an override that follows a change.
+  const merged = M.applyBase(l, M.merge(l.base, { r0: 0, c0: 0, r1: 0, c1: 1 }));
+  assert.strictEqual(
+    M.serializeLayout(merged),
+    't1 t1 | t2 t3 / large . @small: t3 t2 | . t1 / equal small'
+  );
+  // A row that holds no tile any more goes with its height.
+  const lost = M.remap(p('t1 t2 | t3 t4 | t5 t6 / large . equal'), { tiles: [{ from: 1 }, { from: 2 }, { from: 5 }, { from: 6 }], removed: [] });
+  assert.strictEqual(s(lost), 't1 t2 | t3 t4 / large equal');
+  const first = M.remap(p('t1 t2 | t3 t4 | t5 t6 / large . equal'), { tiles: [{ from: 3 }, { from: 4 }, { from: 5 }, { from: 6 }], removed: [] });
+  assert.strictEqual(s(first), 't1 t2 | t3 t4 / . equal');
+  assert.strictEqual(M.remap(p('t1 t2 / large'), { tiles: [], removed: [1, 2] }), null);
+  // place keeps the heights, and a new row has none.
+  const o = p('t3 t1 | t2 t4 / large .');
+  assert.strictEqual(s(M.place(M.swap(o, 3, 4), 4)), 't4 t1 | t2 t3 / large .');
+  assert.strictEqual(s(M.place(M.addRow(o), 4)), 't3 t1 | t2 t4 | . . / large . .');
+  assert.strictEqual(s(M.place(M.merge(o, { r0: 0, c0: 0, r1: 0, c1: 1 }), 4)), 't3 t3 | t2 t4 / large .');
+});
+
+test('follow keeps row heights, and drops those of a row that empties', () => {
+  const l = M.parseLayout('t1 t2 | t3 t4 | t5 t6 / large . equal @small: t6 t5 | t4 t3 | t2 t1 / equal . small');
+  // Tiles 3 and 4 are deleted: their row goes with its height.
+  const next = M.follow(l, [1, 2, 5, 6]);
+  assert.strictEqual(
+    M.serializeLayout(next),
+    't1 t2 | t3 t4 / large equal @small: t4 t3 | t2 t1 / equal small'
+  );
+  // One tile of a row is deleted: the row stays with its height.
+  const half = M.follow(l, [1, 2, 3, 5, 6]);
+  assert.strictEqual(
+    M.serializeLayout(half),
+    't1 t2 | t3 . | t4 t5 / large . equal @small: t5 t4 | . t3 | t2 t1 / equal . small'
+  );
+  // A tile dropped in by hand gets a hole, else a row without a height.
+  const holed = M.parseLayout('t1 . | t2 t3 / large equal');
+  assert.strictEqual(M.serializeLayout(M.follow(holed, [1, null, 2, 3])), 't1 t2 | t3 t4 / large equal');
+  const full = M.parseLayout('t1 t2 | t3 t3 / large equal');
+  assert.strictEqual(M.serializeLayout(M.follow(full, [1, 2, 3, null])), 't1 t2 | t3 t3 | t4 t4 / large equal .');
+  // A tile deleted first leaves a hole; no row or column is empty.
+  assert.strictEqual(
+    M.serializeLayout(M.follow(M.parseLayout('t1 t2 | t3 t3 / large equal'), [2, 3])),
+    '. t1 | t2 t2 / large equal'
+  );
+});
+
 test('parseLayout and serializeLayout agree with the shared fixtures', () => {
   const cases = JSON.parse(fs.readFileSync(path.join(__dirname, '../fixtures/layouts.json'), 'utf8'));
   assert.ok(cases.length >= 25);

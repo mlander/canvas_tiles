@@ -150,6 +150,7 @@
      * @return {Array<{prop: string, slot: string, units: number, tile: ?string,
      *   columns: {min: number, max: number}, rows: {min: number, max: ?number},
      *   column_width: {min: number, fixed: ?Array<{name: string, label: string, width: string}>},
+     *   row_height: {least: ?Array<{name: string, label: string, height: string}>},
      *   presets: ?Array<{label: string, layout: string}>,
      *   editor: ?Object<string, boolean>}>}
      *   Per grid: its layout prop, the slot holding its tiles, the units its
@@ -814,6 +815,8 @@
     // Whether the width of each column is on show per grid, once someone
     // chose; kept while Canvas rebuilds the form.
     const columnShown = new Map();
+    // The same for the height of each row.
+    const rowShown = new Map();
 
     /** The document of the page preview on show, or null. */
     function previewDocument() {
@@ -1015,7 +1018,12 @@
       const [showWidths, setShowWidths] = React.useState(
         () => (columnShown.has(name) ? columnShown.get(name) : Model.kinds(model).some(Boolean))
       );
-      // The column a line below the diagram is about, to show it in the diagram.
+      // The height of each row works the same way.
+      const [showHeights, setShowHeights] = React.useState(
+        () => (rowShown.has(name) ? rowShown.get(name) : Model.rowHeights(model).some(Boolean))
+      );
+      // The column or row a line below the diagram is about, to show it in
+      // the diagram: { kind: 'column' | 'row', index }.
       const [lit, setLit] = React.useState(null);
 
       // Saving the layout as a preset, or deleting one: the step it is at.
@@ -1555,10 +1563,10 @@
         columnShown.set(name, !showWidths);
         setShowWidths(!showWidths);
       };
-      const light = (i) => ({
-        onPointerEnter: () => setLit(i),
+      const light = (kind, index) => ({
+        onPointerEnter: () => setLit({ kind, index }),
         onPointerLeave: () => setLit(null),
-        onFocus: () => setLit(i),
+        onFocus: () => setLit({ kind, index }),
         onBlur: () => setLit(null),
       });
       // One line per column says what its width is; the numbers next to the
@@ -1582,7 +1590,7 @@
         ),
         canSetWidths && showWidths && range(colCount).map((i) => h('label', Object.assign({
           key: i, className: 'canvas-tiles-editor__width',
-        }, light(i)),
+        }, light('column', i)),
           h('span', null, 'Column ' + (i + 1)),
           h('select', {
             className: 'canvas-tiles-editor__select',
@@ -1600,6 +1608,80 @@
           && h('p', { className: 'canvas-tiles-editor__note' },
           'Columns that share the width split what the others leave. Drag the border between two of them in the diagram to change the split.')
       );
+      // A row is as tall as its content, as tall as the tallest row set to
+      // equal, or at least a height with a name. It has no drag: a page has
+      // no height to split, as a grid has a width.
+      const rowKinds = Model.rowHeights(shown);
+      const tallWords = { small: 'short', medium: 'medium', large: 'tall' };
+      // The least heights this grid offers: its own, or short, medium, tall.
+      const leastHeights = (info.row_height && info.row_height.least)
+        || Object.keys(tallWords).map((size) => ({ name: size, label: tallWords[size] }));
+      const heightWords = { '': 'content' };
+      const heightLabels = {};
+      heightWords[Model.EQUAL] = 'equal';
+      heightLabels[Model.EQUAL] = 'As tall as the tallest equal row';
+      const heightOptions = [Model.EQUAL];
+      leastHeights.forEach((size) => {
+        heightWords[size.name] = size.label;
+        heightLabels[size.name] = 'At least: ' + size.label;
+        heightOptions.push(size.name);
+      });
+      // A height the grid offered once: the page shows such a row as tall as
+      // its content, so say so until another height is chosen.
+      rowKinds.forEach((kind) => {
+        if (kind && !heightLabels[kind]) {
+          heightWords[kind] = kind;
+          heightLabels[kind] = kind + ' (no longer offered, as tall as its content)';
+          heightOptions.push(kind);
+        }
+      });
+      const tall = rowKinds.some(Boolean);
+      const canSetHeights = editable && (offers('row_heights') || tall);
+      const toggleHeights = () => {
+        rowShown.set(name, !showHeights);
+        setShowHeights(!showHeights);
+      };
+      const heightControls = canSetHeights && h('div', { className: 'canvas-tiles-editor__widths' },
+        h('div', { className: 'canvas-tiles-editor__widths-head' },
+          h('button', {
+            type: 'button',
+            className: 'canvas-tiles-editor__toggle',
+            'aria-expanded': showHeights ? 'true' : 'false',
+            onClick: toggleHeights,
+          }, 'Row heights'),
+          tall && h('span', { className: 'canvas-tiles-editor__widths-summary' },
+            rowKinds.map((kind) => heightWords[kind]).join(' · ')),
+          rowCount > 1 && !rowKinds.every((kind) => kind === Model.EQUAL) && h('button', {
+            type: 'button',
+            className: 'canvas-tiles-editor__link',
+            title: 'Every row as tall as the tallest',
+            onClick: () => setModel(Model.setRowHeights(model, Model.EQUAL)),
+          }, 'Make equal'),
+          tall && h('button', {
+            type: 'button',
+            className: 'canvas-tiles-editor__link',
+            title: 'Every row as tall as its content',
+            onClick: () => setModel(Model.setRowHeights(model, '')),
+          }, 'Reset')
+        ),
+        showHeights && range(rowCount).map((i) => h('label', Object.assign({
+          key: i, className: 'canvas-tiles-editor__width',
+        }, light('row', i)),
+          h('span', null, 'Row ' + (i + 1)),
+          h('select', {
+            className: 'canvas-tiles-editor__select',
+            value: rowKinds[i] || '',
+            onChange: (e) => setModel(Model.setRowHeight(model, i, e.target.value)),
+          },
+            [h('option', { key: 'content', value: '' }, 'As tall as its content')].concat(
+              heightOptions.map((kind) => h('option', { key: kind, value: kind }, heightLabels[kind]))
+            )
+          )
+        )),
+        showHeights && h('p', { className: 'canvas-tiles-editor__note' },
+          'A height is the least a row gets. A row still grows when its content is taller.')
+      );
+
       const notes = [];
       const note = (key) => function () {
         notes.push(h.apply(null, ['p', { key, className: 'canvas-tiles-editor__note' }].concat(Array.from(arguments))));
@@ -1866,7 +1948,7 @@
           if (t.n && t.n === pointed) {
             state += ' is-pointed';
           }
-          if (lit !== null && inLine(t, { kind: 'column', index: lit })) {
+          if (lit && inLine(t, lit)) {
             state += ' is-lit';
           }
           const label = t.n ? 'Tile ' + t.n + (kids[t.n - 1] === '1' ? ', has content' : '') : 'Empty cell';
@@ -2026,6 +2108,7 @@
           h('p', { className: 'canvas-tiles-editor__hint', 'aria-live': 'polite' }, hint || null)
         ),
         pictured && widthControls,
+        pictured && heightControls,
         notes,
         !(flowing && !point) && h('p', { className: 'canvas-tiles-editor__count' },
           plural(total, 'tile'),

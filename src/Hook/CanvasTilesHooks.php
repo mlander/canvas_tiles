@@ -119,6 +119,11 @@ final class CanvasTilesHooks {
    *           min: 2
    *           fixed:
    *             sidebar: { label: 'Sidebar', width: 20rem }
+   *         # The least heights a row can be given, in place of short, medium
+   *         # and tall. A layout stores the name.
+   *         row_height:
+   *           least:
+   *             hero: { label: 'Hero', height: 70vh }
    *         # The layouts offered as presets, in place of the ones of this
    *         # module. A layout may say what the breakpoints do.
    *         presets:
@@ -135,6 +140,7 @@ final class CanvasTilesHooks {
    *         # - own_layout: an arrangement of its own, at a breakpoint.
    *         # - resize: dragging the border between two columns.
    *         # - column_widths: a column as wide as its content, or fixed.
+   *         # - row_heights: a height per row.
    *         # - merge: merging tiles and splitting them again.
    *         # - swap: letting two tiles change places.
    *         # A layout that already uses a part keeps it; the editor only
