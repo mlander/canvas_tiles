@@ -1,3 +1,3 @@
-<div{{ attributes.addClass('canvas-tile', sticky ? 'canvas-tile--sticky') }}>
+<div{{ attributes.addClass('canvas-tile', sticky ? 'canvas-tile--sticky', align ? 'canvas-tile--align-' ~ align) }}>
   {% block content %}{% endblock %}
 </div>

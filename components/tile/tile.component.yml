@@ -12,6 +12,20 @@ props:
       description: 'For a tile next to a taller one: it stays on screen until the taller tile has passed.'
       examples:
         - false
+    align:
+      type: string
+      title: Content position
+      description: 'Where the content sits when the tile is taller than its content. Leave empty to use the position set on the grid.'
+      enum:
+        - top
+        - center
+        - bottom
+        - last-bottom
+      meta:enum:
+        top: Top
+        center: Middle
+        bottom: Bottom
+        last-bottom: Top, with the last item at the bottom
 slots:
   content:
     title: Content

@@ -5,6 +5,24 @@
   justify-content: var(--canvas-tiles-align, flex-start);
 }
 
+/* A position of its own, in place of the one the grid sets. */
+.canvas-tile--align-top,
+.canvas-tile--align-last-bottom {
+  justify-content: flex-start;
+}
+
+.canvas-tile--align-center {
+  justify-content: center;
+}
+
+.canvas-tile--align-bottom {
+  justify-content: flex-end;
+}
+
+.canvas-tile--align-last-bottom > :last-child:not(:first-child) {
+  margin-block-start: auto;
+}
+
 /* A tile that stays in view while a taller tile next to it scrolls past. It
    is only as tall as its content, or there would be nothing to scroll. */
 .canvas-tile--sticky {

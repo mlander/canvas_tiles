@@ -32,7 +32,7 @@ buttons across a row).
 | Component | Purpose |
 |---|---|
 | `canvas_tiles:tiles` | The grid. One layout prop, one slot. |
-| `canvas_tiles:tile` | A plain tile. One slot, and a switch to stay in view while the page scrolls. |
+| `canvas_tiles:tile` | A plain tile. One slot, a switch to stay in view while the page scrolls, and a content position of its own that replaces the one of the grid. |
 
 The `canvas_tiles_example` submodule shows a tile with settings of its own
 (`panel`), a grid with a heading and its own settings (`section`) and a
@@ -66,6 +66,12 @@ with the value the grid sets:
 A tile laid out this way also follows "Top, with the last item at the bottom":
 the grid gives the last element inside each tile `margin-block-start: auto`.
 The element must be a direct child of the tile.
+
+The content position on the grid is the default for all its tiles. The plain
+Tile has the same setting to replace it for one tile. A tile of your own can
+offer that too: set `justify-content` from a prop of its own, and give the tile
+a class that contains `canvas-tile--align-`, which keeps the rule of the grid
+for the last item away from it.
 
 ## A grid of your own
 
