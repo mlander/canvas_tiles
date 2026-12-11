@@ -1,0 +1,20 @@
+canvas_tiles.presets:
+  type: config_object
+  label: 'Canvas Tiles presets'
+  mapping:
+    presets:
+      type: sequence
+      label: 'Saved layouts'
+      sequence:
+        type: mapping
+        label: 'Saved layout'
+        mapping:
+          id:
+            type: string
+            label: 'ID'
+          label:
+            type: label
+            label: 'Name'
+          layout:
+            type: string
+            label: 'Layout'

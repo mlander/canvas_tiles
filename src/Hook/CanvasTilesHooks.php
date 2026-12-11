@@ -9,7 +9,9 @@ use Drupal\canvas\PropExpressions\StructuredData\FieldTypePropExpression;
 use Drupal\canvas\PropShape\CandidateStorablePropShape;
 use Drupal\canvas_tiles\Breakpoints;
 use Drupal\canvas_tiles\LayoutType;
+use Drupal\canvas_tiles\Presets;
 use Drupal\Core\Hook\Attribute\Hook;
+use Drupal\Core\Session\AccountInterface;
 use Drupal\Core\Theme\ComponentPluginManager;
 
 /**
@@ -20,6 +22,8 @@ final class CanvasTilesHooks {
   public function __construct(
     private readonly ComponentPluginManager $componentPluginManager,
     private readonly Breakpoints $breakpoints,
+    private readonly Presets $presets,
+    private readonly AccountInterface $currentUser,
   ) {}
 
   /**
@@ -71,7 +75,8 @@ final class CanvasTilesHooks {
    * Implements hook_js_settings_alter().
    *
    * Tells the grid editor which components are grids, which can be used as a
-   * tile, and at which breakpoints a layout can change.
+   * tile, at which breakpoints a layout can change and which layouts were
+   * saved as presets.
    *
    * A grid is any component with a prop of the Tiles layout type:
    *
@@ -163,6 +168,9 @@ final class CanvasTilesHooks {
     $settings['canvasTiles']['tiles'] = $tiles;
     $settings['canvasTiles']['grids'] = $grids;
     $settings['canvasTiles']['breakpoints'] = $this->breakpoints->all();
+    // Layouts saved from the editor, and whether this person may save more.
+    $settings['canvasTiles']['presets'] = $this->presets->all();
+    $settings['canvasTiles']['canSavePresets'] = $this->currentUser->hasPermission('save canvas tiles presets');
   }
 
   /**

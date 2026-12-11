@@ -87,6 +87,88 @@
   background: var(--accent-9, #3e63dd);
 }
 
+/* Presets saved on this site: a picture, the name and a way to delete. */
+.canvas-tiles-editor__saved {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1, 4px);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.canvas-tiles-editor__saved-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2, 8px);
+}
+
+.canvas-tiles-editor__saved-item .canvas-tiles-editor__preset {
+  flex: none;
+}
+
+.canvas-tiles-editor__saved-name {
+  flex: 1;
+  min-width: 0;
+  padding: var(--space-1, 4px) 0;
+  overflow: hidden;
+  font-size: var(--font-size-1, 12px);
+  color: var(--gray-12, #202020);
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.canvas-tiles-editor__saved-delete {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  font-size: var(--font-size-3, 16px);
+  line-height: 1;
+  color: var(--gray-11, #666);
+  background: none;
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.canvas-tiles-editor__saved-delete:hover,
+.canvas-tiles-editor__saved-delete:focus-visible {
+  color: #fff;
+  background: var(--red-9, #e5484d);
+}
+
+.canvas-tiles-editor__save-preset {
+  align-self: flex-start;
+  font-size: var(--font-size-1, 12px);
+}
+
+.canvas-tiles-editor__preset-form {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2, 8px);
+  font-size: var(--font-size-1, 12px);
+}
+
+.canvas-tiles-editor__preset-form input {
+  flex: 1;
+  min-width: 0;
+  padding: var(--space-1, 4px) var(--space-2, 8px);
+  font: inherit;
+  color: var(--gray-12, #202020);
+  background: var(--color-surface, #fff);
+  border: 1px solid var(--gray-a7, rgba(0, 0, 0, 0.2));
+  border-radius: var(--radius-2, 4px);
+}
+
+.canvas-tiles-editor__note--error {
+  color: var(--red-11, #ce2c31);
+}
+
 /* Breakpoint tabs and what a breakpoint does. */
 .canvas-tiles-editor__tabs {
   display: flex;

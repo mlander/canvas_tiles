@@ -711,10 +711,63 @@
         onClick: () => onPick(preset.areas),
         style: {
           gridTemplateAreas: areasOf(model),
-          gridTemplateColumns: 'repeat(' + model.rows[0].length + ', 1fr)',
+          gridTemplateColumns: Model.shares(model).map((w) => 'minmax(0, ' + w + 'fr)').join(' '),
           gridTemplateRows: 'repeat(' + model.rows.length + ', 1fr)',
         },
       }, Model.tiles(model).map((t) => h('span', { key: t.n, style: { gridArea: areaName(t.n) } })));
+    }
+
+    /* ---- Saved presets -------------------------------------------------- */
+
+    // The presets as the server sent them last; the page settings before that.
+    let savedPresets = null;
+    let token = null;
+
+    /**
+     * Layouts saved as a preset, shared by everyone who edits pages.
+     *
+     * @return {Array<{id: string, label: string, layout: string}>}
+     */
+    function saved() {
+      return savedPresets || settings().presets || [];
+    }
+
+    /**
+     * Saves or deletes a preset on the server.
+     *
+     * @param {string} method
+     *   POST to save, DELETE to delete.
+     * @param {string} path
+     *   The path below the presets address, '' for the list itself.
+     * @param {?Object} body
+     *   What to save.
+     *
+     * @return {Promise<void>}
+     *   Rejects with a message for the editor when the server refuses.
+     */
+    function sendPreset(method, path, body) {
+      const base = window.Drupal.url('canvas-tiles/presets');
+      const sessionToken = token
+        ? Promise.resolve(token)
+        : window.fetch(window.Drupal.url('session/token'), { credentials: 'same-origin' })
+          .then((response) => response.text())
+          .then(function (text) {
+            token = text;
+            return text;
+          });
+      return sessionToken
+        .then((value) => window.fetch(base + path, {
+          method,
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': value },
+          body: body ? JSON.stringify(body) : undefined,
+        }))
+        .then((response) => response.json().catch(() => ({})).then(function (data) {
+          if (!response.ok || !Array.isArray(data.presets)) {
+            throw new Error(data.message || 'The preset could not be saved.');
+          }
+          savedPresets = data.presets;
+        }));
     }
 
     /**
@@ -925,6 +978,11 @@
       const [showPresets, setShowPresets] = React.useState(
         () => (presetsShown.has(name) ? presetsShown.get(name) : kids.indexOf('1') === -1)
       );
+
+      // Saving the layout as a preset, or deleting one: the step it is at.
+      const [presetStep, setPresetStep] = React.useState(null);
+      const [presetName, setPresetName] = React.useState('');
+      const [presetError, setPresetError] = React.useState('');
 
       // The tiles of this grid on the page, to link the diagram to the preview.
       const gridNode = findNode(present(api.store.getState()).layout, uuid);
@@ -1280,6 +1338,42 @@
         setShowPresets(!showPresets);
       };
 
+      // Saved presets hold a whole layout: the default arrangement and what
+      // the breakpoints do. Only those within the limits of this grid show.
+      const canSave = !!settings().canSavePresets;
+      const savedHere = saved().map(function (preset) {
+        const parsed = Model.parseLayout(preset.layout);
+        return parsed && { id: preset.id, label: preset.label, parsed, areas: Model.serialize(parsed.base) };
+      }).filter((preset) => preset && fits(preset.parsed.base.rows[0].length, preset.parsed.base.rows.length));
+      const currentLayout = Model.serializeLayout(layout);
+      const applySaved = (preset) => {
+        const change = Model.applyPreset(model, preset.areas);
+        if (point) {
+          // A breakpoint takes the arrangement only.
+          commit(change, null);
+        }
+        else if (change) {
+          save({ base: change.model, overrides: preset.parsed.overrides }, change.plan, null);
+        }
+      };
+      const closePresetStep = () => {
+        setPresetStep(null);
+        setPresetName('');
+        setPresetError('');
+      };
+      const sendStep = (method, path, body) => {
+        setPresetStep(Object.assign({}, presetStep, { busy: true }));
+        sendPreset(method, path, body).then(closePresetStep, function (error) {
+          setPresetStep(Object.assign({}, presetStep, { busy: false }));
+          setPresetError(error.message);
+        });
+      };
+      const savePreset = () => {
+        if (presetName.trim()) {
+          sendStep('POST', '', { label: presetName, layout: currentLayout });
+        }
+      };
+
       // Selected tiles are outlined in the preview as well. Canvas lays a box
       // over every component of the page; a style rule marks those of the
       // selected tiles.
@@ -1313,6 +1407,8 @@
         key: label, type: 'button', className: 'canvas-tiles-editor__button', onClick, title,
       }, label);
 
+      // Presets start a layout, so they belong to layouts that can change.
+      const hasPresets = editable && (presets.length > 0 || savedHere.length > 0 || (canSave && !point));
       const notes = [];
       const note = (key) => function () {
         notes.push(h.apply(null, ['p', { key, className: 'canvas-tiles-editor__note' }].concat(Array.from(arguments))));
@@ -1540,13 +1636,13 @@
       return h('div', { className: 'canvas-tiles-editor__grid-editor', onKeyDown },
         tabBar,
         choices,
-        editable && presets.length > 0 && h('button', {
+        hasPresets && h('button', {
           type: 'button',
           className: 'canvas-tiles-editor__toggle',
           'aria-expanded': showPresets ? 'true' : 'false',
           onClick: togglePresets,
         }, 'Presets'),
-        editable && presets.length > 0 && showPresets && h('div', {
+        hasPresets && showPresets && presets.length > 0 && h('div', {
           className: 'canvas-tiles-editor__presets', role: 'group', 'aria-label': 'Layout presets',
         },
           presets.map((p) => h(Preset, {
@@ -1556,6 +1652,61 @@
             onPick: (areas) => commit(Model.applyPreset(model, areas), null),
           }))
         ),
+        hasPresets && showPresets && savedHere.length > 0 && h('ul', {
+          className: 'canvas-tiles-editor__saved', 'aria-label': 'Saved presets',
+        },
+          savedHere.map((p) => h('li', { key: p.id, className: 'canvas-tiles-editor__saved-item' },
+            h(Preset, {
+              preset: p,
+              pressed: Model.serializeLayout(p.parsed) === currentLayout,
+              onPick: () => applySaved(p),
+            }),
+            h('button', {
+              type: 'button', className: 'canvas-tiles-editor__saved-name', onClick: () => applySaved(p),
+            }, p.label),
+            canSave && h('button', {
+              type: 'button',
+              className: 'canvas-tiles-editor__saved-delete',
+              'aria-label': 'Delete preset ' + p.label,
+              title: 'Delete preset',
+              onClick: () => { closePresetStep(); setPresetStep({ kind: 'delete', id: p.id, label: p.label }); },
+            }, '×')
+          ))
+        ),
+        hasPresets && showPresets && canSave && !point && !presetStep && h('button', {
+          type: 'button',
+          className: 'canvas-tiles-editor__link canvas-tiles-editor__save-preset',
+          onClick: () => setPresetStep({ kind: 'save' }),
+        }, 'Save this layout as a preset'),
+        presetStep && presetStep.kind === 'save' && h('div', { className: 'canvas-tiles-editor__preset-form' },
+          h('input', {
+            type: 'text',
+            value: presetName,
+            maxLength: 60,
+            autoFocus: true,
+            placeholder: 'Name of the preset',
+            'aria-label': 'Name of the preset',
+            onChange: (e) => setPresetName(e.target.value),
+            onKeyDown: (e) => {
+              // Keep Enter from submitting the settings form of Canvas.
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                e.stopPropagation();
+                savePreset();
+              }
+            },
+          }),
+          button('Save', savePreset, 'Save for everyone who edits pages'),
+          link('Cancel', closePresetStep)
+        ),
+        presetStep && presetStep.kind === 'delete' && h('p', { className: 'canvas-tiles-editor__note' },
+          'Delete the preset "' + presetStep.label + '" for everyone? ',
+          link('Delete', () => sendStep('DELETE', '/' + encodeURIComponent(presetStep.id), null)),
+          ' ',
+          link('Cancel', closePresetStep)
+        ),
+        presetError && h('p', { className: 'canvas-tiles-editor__note canvas-tiles-editor__note--error', role: 'alert' },
+          presetError),
         h('div', { className: 'canvas-tiles-editor__frame' },
           editable && colCount > minCols && h('div', {
             className: 'canvas-tiles-editor__rail canvas-tiles-editor__rail--cols',

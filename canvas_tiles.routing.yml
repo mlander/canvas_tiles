@@ -1,0 +1,18 @@
+canvas_tiles.presets.add:
+  path: '/canvas-tiles/presets'
+  defaults:
+    _controller: '\Drupal\canvas_tiles\Controller\PresetController::add'
+  methods: [POST]
+  requirements:
+    _permission: 'save canvas tiles presets'
+    _csrf_request_header_token: 'TRUE'
+
+canvas_tiles.presets.remove:
+  path: '/canvas-tiles/presets/{id}'
+  defaults:
+    _controller: '\Drupal\canvas_tiles\Controller\PresetController::remove'
+  methods: [DELETE]
+  requirements:
+    _permission: 'save canvas tiles presets'
+    _csrf_request_header_token: 'TRUE'
+    id: '[a-f0-9-]+'
