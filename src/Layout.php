@@ -64,11 +64,17 @@ final class Layout {
   private const FIT = ['small' => '12rem', 'medium' => '16rem', 'large' => '24rem'];
 
   /**
-   * The fixed widths of a column, each the fallback of a CSS variable.
+   * The fixed widths a column can have where a grid names none of its own.
    *
-   * A theme can set --canvas-tiles-column-small, -medium and -large.
+   * Each is the fallback of a CSS variable a theme can set:
+   * --canvas-tiles-column-small, -medium and -large.
    */
-  private const COLUMN = ['small' => '12rem', 'medium' => '18rem', 'large' => '24rem'];
+  public const COLUMN = ['small' => '12rem', 'medium' => '18rem', 'large' => '24rem'];
+
+  /**
+   * The pattern of the name of a fixed width, without delimiters.
+   */
+  public const KIND = '[a-z][a-z0-9_]{0,31}';
 
   /**
    * What undoes a row to swipe through on the grid element.
@@ -183,6 +189,25 @@ final class Layout {
   }
 
   /**
+   * Tells whether a column of this layout has a fixed width.
+   *
+   * @return bool
+   *   TRUE when a column carries the name of a fixed width.
+   */
+  public function hasFixedColumns(): bool {
+    $named = static fn (?array $arrangement): bool => array_diff($arrangement['kinds'] ?? [], ['', 'fit']) !== [];
+    if ($named($this->base)) {
+      return TRUE;
+    }
+    foreach ($this->overrides as $override) {
+      if ($named($override['arrangement'] ?? NULL)) {
+        return TRUE;
+      }
+    }
+    return FALSE;
+  }
+
+  /**
    * Returns the number of columns of the base arrangement.
    *
    * @return int
@@ -199,11 +224,14 @@ final class Layout {
    *   A CSS class name without the leading dot.
    * @param list<array{name: string, mediaQuery: string, columns: int|null}> $breakpoints
    *   The breakpoints in the order their rules should appear.
+   * @param array<string, string> $fixed
+   *   The fixed widths a column can have, as CSS lengths keyed by name. A
+   *   column with a name that is not among them is a share of the width.
    *
    * @return string
    *   The CSS, without whitespace between rules.
    */
-  public function toCss(string $scope, array $breakpoints): string {
+  public function toCss(string $scope, array $breakpoints, array $fixed = self::COLUMN): string {
     $selector = '.' . $scope;
     // Several breakpoints can apply at once, so what one of them sets on the
     // tiles the others have to undo. Only what this layout uses is undone.
@@ -216,7 +244,8 @@ final class Layout {
     $flows = $always !== NULL;
     $css = $flows
       ? $this->flowRules($selector, $always, NULL)
-      : $selector . '{' . self::gridDeclarations($this->base) . '}' . self::placements($selector, $this->base);
+      : $selector . '{' . self::gridDeclarations($this->base, $fixed) . '}'
+        . self::placements($selector, $this->base);
 
     foreach ($breakpoints as $breakpoint) {
       $media = self::cleanQuery($breakpoint['mediaQuery']);
@@ -240,7 +269,7 @@ final class Layout {
         $css .= $rule . '{' . $this->flowRules($selector, $override, $uses) . '}';
         continue;
       }
-      $css .= $rule . '{' . $selector . '{' . self::gridDeclarations($override['arrangement'])
+      $css .= $rule . '{' . $selector . '{' . self::gridDeclarations($override['arrangement'], $fixed)
         . ($uses['swipe'] ? self::NO_SWIPE : '') . '}'
         . self::itemReset($selector, 'arrangement', $uses)
         . self::placements($selector, $override['arrangement']) . '}';
@@ -435,7 +464,7 @@ final class Layout {
     if (isset($sections[1])) {
       $widths = [];
       foreach (preg_split('/\s+/', trim($sections[1])) ?: [] as $width) {
-        if (!preg_match('/^([1-9][0-9]{0,3})(?::(fit|small|medium|large))?$/', $width, $match)) {
+        if (!preg_match('/^([1-9][0-9]{0,3})(?::(' . self::KIND . '))?$/', $width, $match)) {
           return NULL;
         }
         $widths[] = (int) $match[1];
@@ -519,11 +548,13 @@ final class Layout {
    *
    * @param array{rows: list<list<string>>, widths: list<int>|null, kinds: list<string>|null} $arrangement
    *   The arrangement.
+   * @param array<string, string> $fixed
+   *   The fixed widths a column can have, as CSS lengths keyed by name.
    *
    * @return string
    *   The declarations.
    */
-  private static function gridDeclarations(array $arrangement): string {
+  private static function gridDeclarations(array $arrangement, array $fixed): string {
     $areas = implode(' ', array_map(static fn(array $row): string => '"' . implode(' ', $row) . '"', $arrangement['rows']));
     if ($arrangement['widths'] === NULL) {
       $columns = 'repeat(' . count($arrangement['rows'][0]) . ',minmax(0,1fr))';
@@ -533,9 +564,10 @@ final class Layout {
       foreach ($arrangement['widths'] as $i => $width) {
         $kind = $arrangement['kinds'][$i] ?? '';
         $tracks[] = match (TRUE) {
-          $kind === '' => 'minmax(0,' . $width . 'fr)',
           $kind === 'fit' => 'auto',
-          default => 'min(100%,var(--canvas-tiles-column-' . $kind . ',' . self::COLUMN[$kind] . '))',
+          // A name the grid does not know (any more) is a share of the width.
+          $kind === '' || !isset($fixed[$kind]) => 'minmax(0,' . $width . 'fr)',
+          default => 'min(100%,var(--canvas-tiles-column-' . $kind . ',' . $fixed[$kind] . '))',
         };
       }
       $columns = implode(' ', $tracks);

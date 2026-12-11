@@ -16,10 +16,15 @@ props:
       examples:
         - 't1 t2'
       # Each layout prop names the slot that holds its tiles. A column of the
-      # main grid is at least a quarter of its width.
+      # main grid is at least a quarter of its width. A fixed column is one
+      # of the two widths listed here, in place of narrow, medium and wide.
       x-canvas-tiles:
         slot: main
-        column_width: { min: 3 }
+        column_width:
+          min: 3
+          fixed:
+            icons: { label: 'Icons', width: 4rem }
+            sidebar: { label: 'Sidebar', width: 20rem }
     aside_layout:
       type: string
       title: Aside layout

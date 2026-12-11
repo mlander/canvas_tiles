@@ -396,9 +396,18 @@ test('column kinds parse, serialize and keep equal numbers', () => {
   // Without a kind the model has none and reads as before.
   assert.strictEqual(p('t1 t2 / 3 9').kinds, undefined);
   assert.strictEqual(s(p('t1 t2 / 6 6')), 't1 t2');
-  for (const str of ['t1 t2 / 6:wide 6', 't1 t2 / 6: 6', 't1 t2 / :fit 6', 't1 t2 / 6:fit:fit 6', 't1 t2 / 0:fit 6']) {
+  const invalid = [
+    't1 t2 / 6: 6', 't1 t2 / :fit 6', 't1 t2 / 6:fit:fit 6', 't1 t2 / 0:fit 6',
+    't1 t2 / 6:Wide 6', 't1 t2 / 6:9x 6', 't1 t2 / 6:' + 'a'.repeat(33) + ' 6',
+  ];
+  for (const str of invalid) {
     assert.strictEqual(p(str), null, str);
   }
+  // Any name of a fixed width is read, up to 32 characters.
+  assert.strictEqual(s(p('t1 t2 / 6:wide 6')), 't1 t2 / 6:wide 6');
+  assert.strictEqual(s(p('t1 t2 / 6:a_b2 6')), 't1 t2 / 6:a_b2 6');
+  const longest = 'a'.repeat(32);
+  assert.strictEqual(s(p('t1 t2 / 6:' + longest + ' 6')), 't1 t2 / 6:' + longest + ' 6');
   const l = M.parseLayout('t1 t2 / 4:large 8 @small: t2 t1 / 6 6:fit');
   assert.strictEqual(M.serializeLayout(l), 't1 t2 / 4:large 8 @small: t2 t1 / 6 6:fit');
 });
@@ -429,7 +438,12 @@ test('setColumnKind sets and clears the kind of a column', () => {
   assert.strictEqual(M.setColumnKind(equal, 1, '', 12), null);
   assert.strictEqual(M.setColumnKind(equal, 3, 'fit', 12), null);
   assert.strictEqual(M.setColumnKind(equal, -1, 'fit', 12), null);
-  assert.strictEqual(M.setColumnKind(equal, 0, 'wide', 12), null);
+  // Any name of a fixed width is accepted, anything else is not.
+  assert.strictEqual(s(M.setColumnKind(equal, 0, 'sidebar', 12)), 't1 t2 t3 / 4:sidebar 4 4');
+  assert.strictEqual(s(M.setColumnKind(equal, 2, 'wide_2', 12)), 't1 t2 t3 / 4 4 4:wide_2');
+  for (const bad of ['Wide', '9x', 'a-b', 'a b', 'a:fit', 'a'.repeat(33)]) {
+    assert.strictEqual(M.setColumnKind(equal, 0, bad, 12), null, bad);
+  }
   // Too few units to give each column a whole number.
   assert.strictEqual(M.setColumnKind(equal, 0, 'fit', 2), null);
 });

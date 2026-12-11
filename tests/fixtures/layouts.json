@@ -198,5 +198,49 @@
   {
     "input": "t1 t2 @_x: 2",
     "normalized": "t1 t2"
+  },
+  {
+    "input": "t1 t2 / 6:sidebar 6",
+    "normalized": "t1 t2 / 6:sidebar 6"
+  },
+  {
+    "input": "t1 t2 @small: t2 t1 / 4:sidebar 8",
+    "normalized": "t1 t2 @small: t2 t1 / 4:sidebar 8"
+  },
+  {
+    "input": "t1 t2 / 6:wide_2 6:fit",
+    "normalized": "t1 t2 / 6:wide_2 6:fit"
+  },
+  {
+    "input": "t1 t2 / 6: 6",
+    "normalized": null
+  },
+  {
+    "input": "t1 t2 / :fit 6",
+    "normalized": null
+  },
+  {
+    "input": "t1 t2 / 0:fit 6",
+    "normalized": null
+  },
+  {
+    "input": "t1 t2 / 6:fit:fit 6",
+    "normalized": null
+  },
+  {
+    "input": "t1 t2 / 6:Wide 6",
+    "normalized": null
+  },
+  {
+    "input": "t1 t2 / 6:9x 6",
+    "normalized": null
+  },
+  {
+    "input": "t1 t2 / 6:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa 6",
+    "normalized": null
+  },
+  {
+    "input": "t1 t2 @small: t2 t1 / 4:Wide 8 @medium: 2",
+    "normalized": "t1 t2 @medium: 2"
   }
 ]

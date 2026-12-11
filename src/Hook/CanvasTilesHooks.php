@@ -113,7 +113,12 @@ final class CanvasTilesHooks {
    *         units: 12
    *         # The narrowest a column can be made, in units; a sixth of the
    *         # units when left out. This also limits how many columns fit.
-   *         column_width: { min: 2 }
+   *         # "fixed" lists the fixed widths a column can be given, in place
+   *         # of narrow, medium and wide. A layout stores the name.
+   *         column_width:
+   *           min: 2
+   *           fixed:
+   *             sidebar: { label: 'Sidebar', width: 20rem }
    *         # The layouts offered as presets, in place of the ones of this
    *         # module. A layout may say what the breakpoints do.
    *         presets:

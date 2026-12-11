@@ -149,7 +149,7 @@
      *
      * @return {Array<{prop: string, slot: string, units: number, tile: ?string,
      *   columns: {min: number, max: number}, rows: {min: number, max: ?number},
-     *   column_width: {min: number},
+     *   column_width: {min: number, fixed: ?Array<{name: string, label: string, width: string}>},
      *   presets: ?Array<{label: string, layout: string}>,
      *   editor: ?Object<string, boolean>}>}
      *   Per grid: its layout prop, the slot holding its tiles, the units its
@@ -1528,9 +1528,27 @@
         && (presets.length > 0 || savedHere.length > 0 || (canSave && !point));
       // A column is a share of the width, as wide as its content, or fixed.
       const columnKinds = Model.kinds(shown);
-      const kindWords = { fit: 'content', small: 'narrow', medium: 'medium', large: 'wide' };
+      const sizeWords = { small: 'narrow', medium: 'medium', large: 'wide' };
+      // The fixed widths this grid offers: its own, or narrow, medium and wide.
+      const fixedWidths = (info.column_width && info.column_width.fixed)
+        || Object.keys(sizeWords).map((size) => ({ name: size, label: sizeWords[size] }));
+      const kindWords = { fit: 'content' };
       const kindLabels = { fit: 'As wide as its content' };
-      ['small', 'medium', 'large'].forEach((size) => { kindLabels[size] = 'Fixed: ' + kindWords[size]; });
+      const kindOptions = ['fit'];
+      fixedWidths.forEach((size) => {
+        kindWords[size.name] = size.label;
+        kindLabels[size.name] = 'Fixed: ' + size.label;
+        kindOptions.push(size.name);
+      });
+      // A width the grid offered once: the page shows such a column as a
+      // share of the width, so say so until another width is chosen.
+      columnKinds.forEach((kind) => {
+        if (kind && !kindLabels[kind]) {
+          kindWords[kind] = kind;
+          kindLabels[kind] = kind + ' (no longer offered, shown as a share)';
+          kindOptions.push(kind);
+        }
+      });
       const canSetWidths = editable && colCount > 1 && (offers('column_widths') || columnKinds.some(Boolean));
       const unequal = !!shown.cols || columnKinds.some(Boolean);
       const toggleWidths = () => {
@@ -1572,11 +1590,14 @@
             onChange: (e) => setModel(Model.setColumnKind(model, i, e.target.value, units)),
           },
             [h('option', { key: 'share', value: '' }, 'Shares the width')].concat(
-              Model.COLUMN_KINDS.map((kind) => h('option', { key: kind, value: kind }, kindLabels[kind]))
+              kindOptions.map((kind) => h('option', { key: kind, value: kind }, kindLabels[kind]))
             )
           )
         )),
-        canSetWidths && showWidths && offers('resize') && h('p', { className: 'canvas-tiles-editor__note' },
+        // Only where there is a border to drag: two sharing columns in a row.
+        canSetWidths && showWidths && offers('resize')
+          && columnKinds.some((kind, i) => i > 0 && !kind && !columnKinds[i - 1])
+          && h('p', { className: 'canvas-tiles-editor__note' },
           'Columns that share the width split what the others leave. Drag the border between two of them in the diagram to change the split.')
       );
       const notes = [];
@@ -1744,7 +1765,7 @@
         value: chosen,
         onChange: (e) => onChange(e.target.value),
       }, options.map((option) => h('option', { key: option[0], value: option[0] }, option[1])));
-      const sizes = ['small', 'medium', 'large'].map((size) => [size, kindWords[size]]);
+      const sizes = ['small', 'medium', 'large'].map((size) => [size, sizeWords[size]]);
       const fitControls = (size, onChange) => h('div', { className: 'canvas-tiles-editor__controls' },
         h('span', null, 'Each column at least'),
         menu('Least width of a column', size, sizes, onChange)

@@ -5,7 +5,10 @@ declare(strict_types=1);
 namespace Drupal\canvas_tiles\Twig;
 
 use Drupal\canvas_tiles\Breakpoints;
+use Drupal\canvas_tiles\GridSettings;
 use Drupal\canvas_tiles\Layout;
+use Drupal\canvas_tiles\LayoutType;
+use Drupal\Core\Theme\ComponentPluginManager;
 use Drupal\Core\Render\Markup;
 use Drupal\Core\StringTranslation\TranslatableMarkup;
 use Drupal\Core\Template\Attribute;
@@ -22,9 +25,12 @@ final class TilesExtension extends AbstractExtension {
    *
    * @param \Drupal\canvas_tiles\Breakpoints $breakpoints
    *   The breakpoints service.
+   * @param \Drupal\Core\Theme\ComponentPluginManager $components
+   *   The component plugin manager.
    */
   public function __construct(
     private readonly Breakpoints $breakpoints,
+    private readonly ComponentPluginManager $components,
   ) {}
 
   /**
@@ -32,15 +38,22 @@ final class TilesExtension extends AbstractExtension {
    */
   public function getFunctions(): array {
     return [
-      new TwigFunction('canvas_tiles', $this->grid(...)),
+      new TwigFunction('canvas_tiles', $this->grid(...), ['needs_context' => TRUE]),
     ];
   }
 
   /**
    * Builds what a template needs to show a layout string as a grid.
    *
+   * @param array $context
+   *   The variables of the template that calls the function.
    * @param mixed $value
    *   The layout string. Anything else falls back to the default layout.
+   * @param string|null $prop
+   *   The name of the layout prop the string comes from. Only needed where a
+   *   component has two layout props that name different fixed column widths
+   *   and may hold the same layout; without it the first prop that holds
+   *   this string is taken.
    *
    * @return array{attributes: \Drupal\Core\Template\Attribute, style: \Drupal\Component\Render\MarkupInterface, container: string, class: string, swipes: bool}
    *   - attributes: for the grid element. They hold the class the generated
@@ -54,15 +67,18 @@ final class TilesExtension extends AbstractExtension {
    *   - class, swipes: the class and the swipe flag on their own, for a
    *     template that builds the grid element by hand.
    */
-  public function grid(mixed $value): array {
+  public function grid(array $context, mixed $value, ?string $prop = NULL): array {
     $layout = (is_string($value) ? Layout::parse($value) : NULL) ?? Layout::parse(Layout::DEFAULT);
     assert($layout instanceof Layout);
     $breakpoints = $this->breakpoints->all();
-    $class = 'canvas-tiles--' . substr(hash('sha256', $layout->normalized() . '|' . json_encode($breakpoints)), 0, 10);
+    // Only a layout with a fixed column needs to know what the grid offers.
+    $fixed = $layout->hasFixedColumns() ? $this->fixedWidths($context, $value, $prop) : Layout::COLUMN;
+    $key = $layout->normalized() . '|' . json_encode($breakpoints) . '|' . json_encode($fixed);
+    $class = 'canvas-tiles--' . substr(hash('sha256', $key), 0, 10);
     // The CSS holds only characters produced by Layout::toCss() and a media
     // query with braces, angle brackets and semicolons removed, so it cannot
     // close the style element or inject markup.
-    $style = Markup::create('<style>' . $layout->toCss($class, $breakpoints) . '</style>');
+    $style = Markup::create('<style>' . $layout->toCss($class, $breakpoints, $fixed) . '</style>');
     $attributes = new Attribute(['class' => [$class]]);
     if ($layout->swipes()) {
       $attributes->setAttribute('tabindex', '0');
@@ -76,6 +92,46 @@ final class TilesExtension extends AbstractExtension {
       'class' => $class,
       'swipes' => $layout->swipes(),
     ];
+  }
+
+  /**
+   * Finds the fixed column widths of the grid a template is showing.
+   *
+   * A layout names a fixed width; what the name stands for is written on the
+   * layout prop of the component. Core puts the ID of the component in the
+   * attributes of its template, which is how the prop is found from here.
+   *
+   * @param array $context
+   *   The variables of the template.
+   * @param mixed $value
+   *   The layout string.
+   * @param string|null $prop
+   *   The name of the layout prop, when the template gives it.
+   *
+   * @return array<string, string>
+   *   CSS lengths keyed by the name of the fixed width. The widths every
+   *   grid has when the component or the prop cannot be found.
+   */
+  private function fixedWidths(array $context, mixed $value, ?string $prop): array {
+    $attributes = $context['attributes'] ?? NULL;
+    $id = $attributes instanceof Attribute && $attributes->offsetExists('data-component-id')
+      ? (string) $attributes->offsetGet('data-component-id')
+      : '';
+    $definition = $id === '' ? NULL : $this->components->getDefinition($id, FALSE);
+    $settings = NULL;
+    foreach ($definition['props']['properties'] ?? [] as $name => $schema) {
+      if (!is_array($schema) || !LayoutType::matches($schema)) {
+        continue;
+      }
+      if ($prop === NULL ? ($context[$name] ?? NULL) === $value : $prop === $name) {
+        $settings = LayoutType::settings($schema);
+        break;
+      }
+    }
+    if ($settings === NULL) {
+      return Layout::COLUMN;
+    }
+    return array_column(GridSettings::fixedWidths($settings), 'width', 'name');
   }
 
 }

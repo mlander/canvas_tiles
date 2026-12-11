@@ -67,6 +67,13 @@ final class LayoutTest extends UnitTestCase {
       'kinds' => ['t1 t2 t3 / 3:medium 6 3:fit', 't1 t2 t3 / 3:medium 6 3:fit'],
       'kinds with equal widths' => ['t1 t2 /  6:small   6', 't1 t2 / 6:small 6'],
       'kinds in an override' => ['t1 t2 @small: t2 t1 / 4:large 8', 't1 t2 @small: t2 t1 / 4:large 8'],
+      'custom kind' => ['t1 t2 / 6:sidebar 6', 't1 t2 / 6:sidebar 6'],
+      'custom kind in an override' => ['t1 t2 @small: t2 t1 / 4:sidebar 8', 't1 t2 @small: t2 t1 / 4:sidebar 8'],
+      'custom kind with digits and underscore' => ['t1 t2 / 6:wide_2 6:fit', 't1 t2 / 6:wide_2 6:fit'],
+      'longest custom kind' => [
+        't1 t2 / 6:' . str_repeat('a', 32) . ' 6',
+        't1 t2 / 6:' . str_repeat('a', 32) . ' 6',
+      ],
       'twelve columns' => ['t1 t2 t3 t4 t5 t6 t7 t8 t9 t10 t11 t12', 't1 t2 t3 t4 t5 t6 t7 t8 t9 t10 t11 t12'],
     ];
   }
@@ -98,7 +105,10 @@ final class LayoutTest extends UnitTestCase {
       'zero width' => ['t1 t2 / 0 1'],
       'bad cell' => ['t0 t1'],
       'two width sections' => ['t1 t2 / 1 1 / 1 1'],
-      'unknown kind' => ['t1 t2 / 6:wide 6'],
+      'uppercase kind' => ['t1 t2 / 6:Wide 6'],
+      'kind starting with a digit' => ['t1 t2 / 6:9x 6'],
+      'kind that is too long' => ['t1 t2 / 6:' . str_repeat('a', 33) . ' 6'],
+      'two kinds' => ['t1 t2 / 6:fit:fit 6'],
       'empty kind' => ['t1 t2 / 6: 6'],
       'kind without width' => ['t1 t2 / :fit 6'],
       'zero width with kind' => ['t1 t2 / 0:fit 6'],
@@ -106,10 +116,10 @@ final class LayoutTest extends UnitTestCase {
   }
 
   /**
-   * Tests that an override with an unknown kind is dropped.
+   * Tests that an override with an invalid kind is dropped.
    */
   public function testInvalidKindOverrideIsDropped(): void {
-    $layout = Layout::parse('t1 t2 @small: t2 t1 / 4:wide 8 @medium: 2');
+    $layout = Layout::parse('t1 t2 @small: t2 t1 / 4:Wide 8 @medium: 2');
     $this->assertInstanceOf(Layout::class, $layout);
     $this->assertSame('t1 t2 @medium: 2', $layout->normalized());
   }
@@ -199,6 +209,85 @@ final class LayoutTest extends UnitTestCase {
       'grid-template-columns:min(100%,var(--canvas-tiles-column-small,12rem)) minmax(0,6fr);',
       $small->toCss('g', []),
     );
+  }
+
+  /**
+   * Tests that a grid can name its own fixed widths.
+   */
+  public function testCssCustomFixedWidths(): void {
+    $layout = Layout::parse('t1 t2 t3 / 6:sidebar 6 3:medium');
+    $this->assertInstanceOf(Layout::class, $layout);
+    $css = $layout->toCss('g', [], ['sidebar' => '20rem']);
+    // A name in the map is a fixed width; one that is not is a share.
+    $this->assertStringContainsString(
+      'grid-template-columns:min(100%,var(--canvas-tiles-column-sidebar,20rem)) minmax(0,6fr) minmax(0,3fr);',
+      $css,
+    );
+  }
+
+  /**
+   * Tests that the built-in widths apply when no map is given.
+   */
+  public function testCssDefaultFixedWidths(): void {
+    $layout = Layout::parse('t1 t2 t3 / 3:small 3:medium 3:large');
+    $this->assertInstanceOf(Layout::class, $layout);
+    $css = $layout->toCss('g', []);
+    $this->assertStringContainsString('var(--canvas-tiles-column-small,12rem)', $css);
+    $this->assertStringContainsString('var(--canvas-tiles-column-medium,18rem)', $css);
+    $this->assertStringContainsString('var(--canvas-tiles-column-large,24rem)', $css);
+    $this->assertSame($css, $layout->toCss('g', [], Layout::COLUMN));
+  }
+
+  /**
+   * Tests that a custom name is a share where the grid has no widths.
+   */
+  public function testCssNameNotInMapIsShare(): void {
+    $layout = Layout::parse('t1 t2 / 4:sidebar 8');
+    $this->assertInstanceOf(Layout::class, $layout);
+    $this->assertStringContainsString(
+      'grid-template-columns:minmax(0,4fr) minmax(0,8fr);',
+      $layout->toCss('g', []),
+    );
+    // An empty map makes even the built-in names shares.
+    $built_in = Layout::parse('t1 t2 / 4:small 8');
+    $this->assertInstanceOf(Layout::class, $built_in);
+    $this->assertStringContainsString(
+      'grid-template-columns:minmax(0,4fr) minmax(0,8fr);',
+      $built_in->toCss('g', [], []),
+    );
+    // The fit kind does not depend on the map.
+    $fit = Layout::parse('t1 t2 / 4:fit 8');
+    $this->assertInstanceOf(Layout::class, $fit);
+    $this->assertStringContainsString('grid-template-columns:auto minmax(0,8fr);', $fit->toCss('g', [], []));
+  }
+
+  /**
+   * Tests that the map of fixed widths reaches an arrangement in an override.
+   */
+  public function testCssCustomFixedWidthsInOverride(): void {
+    $breakpoints = [['name' => 'small', 'mediaQuery' => '(max-width: 40rem)', 'columns' => NULL]];
+    $layout = Layout::parse('t1 t2 @small: t2 t1 / 4:sidebar 8');
+    $this->assertInstanceOf(Layout::class, $layout);
+    $this->assertStringContainsString(
+      'grid-template-columns:min(100%,var(--canvas-tiles-column-sidebar,20rem)) minmax(0,8fr);',
+      $layout->toCss('g', $breakpoints, ['sidebar' => '20rem']),
+    );
+  }
+
+  /**
+   * Tests which layouts have a column of a fixed width.
+   */
+  public function testHasFixedColumns(): void {
+    $this->assertTrue(Layout::parse('t1 t2 / 6:sidebar 6')?->hasFixedColumns());
+    $this->assertTrue(Layout::parse('t1 t2 / 6:small 6')?->hasFixedColumns());
+    $this->assertTrue(Layout::parse('t1 t2 / 6:fit 6:sidebar')?->hasFixedColumns());
+    // Only in an arrangement of a breakpoint.
+    $this->assertTrue(Layout::parse('t1 t2 @small: t2 t1 / 4:sidebar 8')?->hasFixedColumns());
+    $this->assertFalse(Layout::parse('t1 t2 / 6:fit 6')?->hasFixedColumns());
+    $this->assertFalse(Layout::parse('t1 t2 @small: t2 t1 / 4:fit 8')?->hasFixedColumns());
+    $this->assertFalse(Layout::parse('t1 t2 / 3 9')?->hasFixedColumns());
+    $this->assertFalse(Layout::parse('t1 t2')?->hasFixedColumns());
+    $this->assertFalse(Layout::parse('t1 t2 @small: 1 @medium: swipe')?->hasFixedColumns());
   }
 
   /**

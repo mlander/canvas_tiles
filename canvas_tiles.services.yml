@@ -4,7 +4,7 @@ services:
     arguments: ['@theme_handler', '@?breakpoint.manager']
   canvas_tiles.twig_extension:
     class: Drupal\canvas_tiles\Twig\TilesExtension
-    arguments: ['@canvas_tiles.breakpoints']
+    arguments: ['@canvas_tiles.breakpoints', '@plugin.manager.sdc']
     tags:
       - { name: twig.extension }
   canvas_tiles.presets:

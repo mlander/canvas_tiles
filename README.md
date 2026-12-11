@@ -134,7 +134,13 @@ layout:
     units: 12
     # The narrowest a column can be made, in units. A sixth of the units when
     # left out. This also limits how many columns fit.
-    column_width: { min: 2 }
+    # "fixed" lists the fixed widths a column can be given, in place of
+    # narrow, medium and wide: a name, a label for editors and a width.
+    column_width:
+      min: 2
+      fixed:
+        icons: { label: 'Icons', width: 4rem }
+        sidebar: { label: 'Sidebar', width: 20rem }
     # How many columns and rows the default layout may have.
     columns: { min: 2, max: 4 }
     rows: { max: 3 }
@@ -159,6 +165,27 @@ layout:
 
 The limits and the `editor` settings change what the editor offers. They do not
 change how a stored layout is shown.
+
+### Fixed column widths
+
+An editor can make a column a fixed width instead of a share of the grid.
+Without `fixed` the choices are narrow, medium and wide (12rem, 18rem, 24rem).
+With `fixed` the grid offers its own list and no others.
+
+- The name is lower case letters, digits and `_`, starting with a letter, up
+  to 32 characters. `fit` is taken.
+- The width is a number with `rem`, `em`, `px`, `ch` or `%`. An entry with
+  anything else is left out.
+- A layout stores the name, not the width. Changing a width here changes every
+  grid that uses the name. A name that is removed here shows as a share of the
+  width until an editor picks another.
+- Each width is also the fallback of a CSS variable,
+  `--canvas-tiles-column-<name>`, so a theme can still change it in CSS.
+- A fixed column is never wider than the grid.
+
+`canvas_tiles(layout)` finds the widths of the prop that holds the layout. In
+a component with two layout props that name different widths and may hold the
+same layout, pass the name of the prop: `canvas_tiles(main_layout, 'main_layout')`.
 
 ### Classes for a grid of your own
 
@@ -208,7 +235,7 @@ other query is measured on the window. Later breakpoints win. The name
 | `--canvas-tiles-gap-small`, `-medium`, `-large` | grow with the grid, up to 0.5rem, 1.5rem, 3rem | The gaps. |
 | `--canvas-tiles-row-small`, `-medium`, `-large` | 8rem, 16rem, 24rem | The least row heights. |
 | `--canvas-tiles-fit-small`, `-medium`, `-large` | 12rem, 16rem, 24rem | The least column width where as many columns as fit are shown. |
-| `--canvas-tiles-column-small`, `-medium`, `-large` | 12rem, 18rem, 24rem | The width of a fixed column. |
+| `--canvas-tiles-column-small`, `-medium`, `-large` | 12rem, 18rem, 24rem | The width of a fixed column. A grid with fixed widths of its own has one variable per name. |
 | `--canvas-tiles-swipe-width` | 80% | The width of a tile in a row to swipe through. |
 | `--canvas-tiles-sticky-top` | 1rem | How far from the top a sticky tile stays. |
 
@@ -224,8 +251,8 @@ t1 t1 t2 | t3 t4 t2 / 6 3:fit 3 @medium: 2 @small: 1 reversed
   `.` for an empty cell. The component in position *k* of the slot is tile *k*.
   A tile must be a rectangle.
 - **Column widths** may follow after ` / `, one whole number per column. A
-  number may carry `:fit` (as wide as its content) or `:small`, `:medium`,
-  `:large` (a fixed width).
+  number may carry `:fit` (as wide as its content) or `:` and the name of a
+  fixed width: `small`, `medium`, `large`, or a name the layout prop lists.
 - **A part per breakpoint** may follow: ` @<name>: ` (the name in lower case
   letters, digits and `_`, starting with a letter) and then one of
   - another arrangement,

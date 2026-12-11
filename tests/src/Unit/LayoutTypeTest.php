@@ -65,8 +65,16 @@ final class LayoutTypeTest extends UnitTestCase {
     $this->assertSame(0, \preg_match('{' . $pattern . '}', 't1 t2 @small: auto huge'));
     $this->assertSame(0, \preg_match('{' . $pattern . '}', 't1 t2 |'));
     $this->assertSame(1, \preg_match('{' . $pattern . '}', 't1 t2 t3 / 3:medium 6 3:fit @small: t2 t1 / 6:large 6'));
-    $this->assertSame(0, \preg_match('{' . $pattern . '}', 't1 t2 / 6:wide 6'));
-    $this->assertSame(0, \preg_match('{' . $pattern . '}', 't1 t2 @small: t2 t1 / 6 6:wide'));
+    // Any name of a fixed width is part of the format.
+    $this->assertSame(1, \preg_match('{' . $pattern . '}', 't1 t2 / 6:wide 6'));
+    $this->assertSame(1, \preg_match('{' . $pattern . '}', 't1 t2 @small: t2 t1 / 6 6:sidebar_2'));
+    $this->assertSame(1, \preg_match('{' . $pattern . '}', 't1 t2 / 6:' . \str_repeat('a', 32) . ' 6'));
+    $this->assertSame(0, \preg_match('{' . $pattern . '}', 't1 t2 / 6:Wide 6'));
+    $this->assertSame(0, \preg_match('{' . $pattern . '}', 't1 t2 / 6:9x 6'));
+    $this->assertSame(0, \preg_match('{' . $pattern . '}', 't1 t2 / 6: 6'));
+    $this->assertSame(0, \preg_match('{' . $pattern . '}', 't1 t2 / 6:fit:fit 6'));
+    $this->assertSame(0, \preg_match('{' . $pattern . '}', 't1 t2 / 6:' . \str_repeat('a', 33) . ' 6'));
+    $this->assertSame(0, \preg_match('{' . $pattern . '}', 't1 t2 @small: t2 t1 / 6 6:Wide'));
   }
 
   /**

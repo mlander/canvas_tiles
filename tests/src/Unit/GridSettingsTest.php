@@ -18,6 +18,15 @@ use PHPUnit\Framework\Attributes\Group;
 final class GridSettingsTest extends UnitTestCase {
 
   /**
+   * The fixed widths a grid has without its own.
+   */
+  private const BUILT_IN = [
+    ['name' => 'small', 'label' => 'narrow', 'width' => '12rem'],
+    ['name' => 'medium', 'label' => 'medium', 'width' => '18rem'],
+    ['name' => 'large', 'label' => 'wide', 'width' => '24rem'],
+  ];
+
+  /**
    * Reads the settings of one prop that sits on the slot "tiles".
    *
    * @param array<string, mixed> $config
@@ -43,7 +52,7 @@ final class GridSettingsTest extends UnitTestCase {
       'tile' => NULL,
       'columns' => ['min' => 1, 'max' => 6],
       'rows' => ['min' => 1, 'max' => NULL],
-      'column_width' => ['min' => 2],
+      'column_width' => ['min' => 2, 'fixed' => self::BUILT_IN],
       'presets' => NULL,
       'editor' => $editor,
     ];
@@ -82,8 +91,8 @@ final class GridSettingsTest extends UnitTestCase {
    */
   public function testColumnsFollowTheUnits(): void {
     $this->assertSame(['min' => 1, 'max' => 6], self::one(['units' => 24])['columns']);
-    $this->assertSame(['min' => 4], self::one(['units' => 24])['column_width']);
-    $this->assertSame(['min' => 1], self::one(['units' => 2])['column_width']);
+    $this->assertSame(4, self::one(['units' => 24])['column_width']['min']);
+    $this->assertSame(1, self::one(['units' => 2])['column_width']['min']);
     $this->assertSame(['min' => 1, 'max' => 2], self::one(['units' => 2])['columns']);
   }
 
@@ -105,12 +114,12 @@ final class GridSettingsTest extends UnitTestCase {
   public function testColumnWidthMinTooLarge(): void {
     // Four columns of at least 4 units need 16 units; 12 are there.
     $settings = self::one(['columns' => ['min' => 4], 'column_width' => ['min' => 4]]);
-    $this->assertSame(['min' => 2], $settings['column_width']);
+    $this->assertSame(2, $settings['column_width']['min']);
     // At the bound itself it is kept.
     $settings = self::one(['columns' => ['min' => 4], 'column_width' => ['min' => 3]]);
-    $this->assertSame(['min' => 3], $settings['column_width']);
-    $this->assertSame(['min' => 2], self::one(['column_width' => ['min' => 0]])['column_width']);
-    $this->assertSame(['min' => 2], self::one(['column_width' => ['min' => '5']])['column_width']);
+    $this->assertSame(3, $settings['column_width']['min']);
+    $this->assertSame(2, self::one(['column_width' => ['min' => 0]])['column_width']['min']);
+    $this->assertSame(2, self::one(['column_width' => ['min' => '5']])['column_width']['min']);
   }
 
   /**
@@ -242,6 +251,151 @@ final class GridSettingsTest extends UnitTestCase {
     // Anything else than FALSE leaves the part on.
     $editor = self::one(['editor' => ['swipe' => 0, 'merge' => NULL, 'swap' => 'no', 'fit' => TRUE]])['editor'];
     $this->assertSame(array_fill_keys(GridSettings::EDITOR_PARTS, TRUE), $editor);
+  }
+
+  /**
+   * Without its own list a grid has the built-in widths.
+   */
+  public function testFixedWidthsDefaults(): void {
+    $this->assertSame(self::BUILT_IN, GridSettings::fixedWidths([]));
+    $this->assertSame(self::BUILT_IN, GridSettings::fixedWidths(['column_width' => ['min' => 3]]));
+  }
+
+  /**
+   * A list that is not an array gives the built-in widths.
+   */
+  #[DataProvider('notArrayProvider')]
+  public function testFixedWidthsNotArray(mixed $fixed): void {
+    $this->assertSame(self::BUILT_IN, GridSettings::fixedWidths(['column_width' => ['fixed' => $fixed]]));
+  }
+
+  /**
+   * Provides values that are not a list of widths.
+   *
+   * @return array<string, array{mixed}>
+   *   One value per case.
+   */
+  public static function notArrayProvider(): array {
+    return [
+      'false' => [FALSE],
+      'true' => [TRUE],
+      'null' => [NULL],
+      'string' => ['20rem'],
+      'number' => [20],
+    ];
+  }
+
+  /**
+   * An own list replaces the built-in widths and keeps its order.
+   */
+  public function testFixedWidthsOwnListReplacesBuiltIns(): void {
+    $fixed = GridSettings::fixedWidths([
+      'column_width' => [
+        'fixed' => [
+          'sidebar' => ['label' => 'Sidebar', 'width' => '20rem'],
+          'rail' => ['label' => 'Rail', 'width' => '4.5rem'],
+          'content' => ['label' => 'Content', 'width' => '60ch'],
+        ],
+      ],
+    ]);
+    $this->assertSame([
+      ['name' => 'sidebar', 'label' => 'Sidebar', 'width' => '20rem'],
+      ['name' => 'rail', 'label' => 'Rail', 'width' => '4.5rem'],
+      ['name' => 'content', 'label' => 'Content', 'width' => '60ch'],
+    ], $fixed);
+  }
+
+  /**
+   * A name with a width as text is the short form of an entry.
+   */
+  public function testFixedWidthsStringShorthand(): void {
+    $fixed = GridSettings::fixedWidths(['column_width' => ['fixed' => ['sidebar' => '20rem', 'rail' => '50%']]]);
+    $this->assertSame([
+      ['name' => 'sidebar', 'label' => 'sidebar', 'width' => '20rem'],
+      ['name' => 'rail', 'label' => 'rail', 'width' => '50%'],
+    ], $fixed);
+  }
+
+  /**
+   * A label that is missing, empty or not text falls back to the name.
+   */
+  public function testFixedWidthsLabelFallback(): void {
+    $fixed = GridSettings::fixedWidths([
+      'column_width' => [
+        'fixed' => [
+          'a' => ['width' => '1rem'],
+          'b' => ['label' => '', 'width' => '2rem'],
+          'c' => ['label' => 5, 'width' => '3rem'],
+          'd' => ['label' => NULL, 'width' => '4rem'],
+        ],
+      ],
+    ]);
+    $this->assertSame(['a', 'b', 'c', 'd'], array_column($fixed, 'label'));
+    $this->assertSame(['1rem', '2rem', '3rem', '4rem'], array_column($fixed, 'width'));
+  }
+
+  /**
+   * Entries with an invalid name or width are left out.
+   */
+  #[DataProvider('invalidFixedProvider')]
+  public function testFixedWidthsDropsInvalidEntries(mixed $name, mixed $entry): void {
+    $fixed = GridSettings::fixedWidths([
+      'column_width' => [
+        'fixed' => [
+          'before' => '1rem',
+          $name => $entry,
+          'after' => '2rem',
+        ],
+      ],
+    ]);
+    $this->assertSame(['before', 'after'], array_column($fixed, 'name'));
+  }
+
+  /**
+   * Provides invalid entries of a fixed width list.
+   *
+   * @return array<string, array{mixed, mixed}>
+   *   The name and the entry of one case.
+   */
+  public static function invalidFixedProvider(): array {
+    return [
+      'uppercase name' => ['Wide', '20rem'],
+      'name with a hyphen' => ['wide-1', '20rem'],
+      'name starting with a digit' => ['9x', '20rem'],
+      'name that is too long' => [str_repeat('a', 33), '20rem'],
+      'numeric name' => [5, '20rem'],
+      'name fit' => ['fit', '20rem'],
+      'zero width' => ['zero', '0rem'],
+      'zero width with decimals' => ['zero', '0.00px'],
+      'no unit' => ['bare', '20'],
+      'space before the unit' => ['spaced', '20 rem'],
+      'function' => ['fn', 'calc(1px)'],
+      'injected declaration' => ['inject', '1rem;color:red'],
+      'negative' => ['neg', '-1rem'],
+      'unknown unit' => ['vw', '20vw'],
+      'too many digits' => ['big', '12345rem'],
+      'too many decimals' => ['fine', '1.2345rem'],
+      'width not text' => ['num', 20],
+      'width NULL' => ['none', NULL],
+      'width array' => ['arr', ['width' => ['20rem']]],
+      'entry without a width' => ['nowidth', ['label' => 'No width']],
+    ];
+  }
+
+  /**
+   * An empty list gives no fixed widths at all.
+   */
+  public function testFixedWidthsEmptyList(): void {
+    $this->assertSame([], GridSettings::fixedWidths(['column_width' => ['fixed' => []]]));
+    $this->assertSame([], self::one(['column_width' => ['fixed' => []]])['column_width']['fixed']);
+  }
+
+  /**
+   * The fixed widths are part of the settings of a grid.
+   */
+  public function testFixedWidthsInSettings(): void {
+    $settings = self::one(['column_width' => ['fixed' => ['sidebar' => '20rem']]]);
+    $this->assertSame([['name' => 'sidebar', 'label' => 'sidebar', 'width' => '20rem']], $settings['column_width']['fixed']);
   }
 
 }

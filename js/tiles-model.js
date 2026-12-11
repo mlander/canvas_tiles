@@ -55,8 +55,12 @@
   // The longest layout string that is read, as on the server.
   const MAX_LENGTH = 4000;
   const TOKEN_PATTERN = /^t[1-9][0-9]{0,3}$/;
-  const WIDTH_PATTERN = /^([1-9][0-9]{0,3})(?::(fit|small|medium|large))?$/;
+  // A width may carry "fit" or the name of a fixed width, as on the server.
+  const KIND_PATTERN = /^[a-z][a-z0-9_]{0,31}$/;
+  const WIDTH_PATTERN = /^([1-9][0-9]{0,3})(?::([a-z][a-z0-9_]{0,31}))?$/;
   const COLUMNS_PATTERN = /^([1-9]|1[0-2])( reversed)?$/;
+  // What a column can be besides a share of the width, where a grid names
+  // no fixed widths of its own.
   const KINDS = ['fit', 'small', 'medium', 'large'];
   // A name starts with a letter, so no name reads as a number.
   const NAME_PATTERN = /^([a-z][a-z0-9_]*):\s*(.+)$/;
@@ -619,11 +623,12 @@
    * Gives one column a kind, or an empty string to make it a share again.
    *
    * Equal columns first get whole units out of the given total. Returns the
-   * new model, or null when the column or kind is unknown or nothing changes.
+   * new model, or null when the column is unknown, the kind is not a name or
+   * nothing changes.
    */
   function setColumnKind(model, index, kind, units) {
     const width = model.rows[0].length;
-    if (!Number.isInteger(index) || index < 0 || index >= width || (kind !== '' && !KINDS.includes(kind))) {
+    if (!Number.isInteger(index) || index < 0 || index >= width || (kind !== '' && !KIND_PATTERN.test(kind))) {
       return null;
     }
     const next = kinds(model);

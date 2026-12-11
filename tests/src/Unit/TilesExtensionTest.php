@@ -6,9 +6,12 @@ namespace Drupal\Tests\canvas_tiles\Unit;
 
 use Drupal\canvas_tiles\Breakpoints;
 use Drupal\canvas_tiles\Layout;
+use Drupal\canvas_tiles\LayoutType;
 use Drupal\canvas_tiles\Twig\TilesExtension;
 use Drupal\Core\DependencyInjection\ContainerBuilder;
 use Drupal\Core\Extension\ThemeHandlerInterface;
+use Drupal\Core\Template\Attribute;
+use Drupal\Core\Theme\ComponentPluginManager;
 use Drupal\Tests\UnitTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
@@ -26,6 +29,11 @@ final class TilesExtensionTest extends UnitTestCase {
   private TilesExtension $extension;
 
   /**
+   * The theme handler the breakpoints read from.
+   */
+  private ThemeHandlerInterface $themes;
+
+  /**
    * {@inheritdoc}
    */
   protected function setUp(): void {
@@ -33,19 +41,79 @@ final class TilesExtensionTest extends UnitTestCase {
     $container = new ContainerBuilder();
     $container->set('string_translation', $this->getStringTranslationStub());
     \Drupal::setContainer($container);
-    $themes = $this->createMock(ThemeHandlerInterface::class);
-    $this->extension = new TilesExtension(new Breakpoints($themes, NULL));
+    $this->themes = $this->createMock(ThemeHandlerInterface::class);
+    $this->extension = $this->extensionWith($this->createMock(ComponentPluginManager::class));
+  }
+
+  /**
+   * Builds the extension around a component plugin manager.
+   *
+   * @param \Drupal\Core\Theme\ComponentPluginManager $components
+   *   The component plugin manager.
+   */
+  private function extensionWith(ComponentPluginManager $components): TilesExtension {
+    return new TilesExtension(new Breakpoints($this->themes, NULL), $components);
+  }
+
+  /**
+   * Builds a layout prop schema with fixed widths.
+   *
+   * @param array<string, string> $widths
+   *   The widths keyed by name.
+   *
+   * @return array<string, mixed>
+   *   The schema of the prop.
+   */
+  private static function layoutProp(array $widths): array {
+    $fixed = [];
+    foreach ($widths as $name => $width) {
+      $fixed[$name] = ['label' => ucfirst($name), 'width' => $width];
+    }
+    return [
+      '$ref' => LayoutType::REF,
+      LayoutType::SETTINGS => ['column_width' => ['fixed' => $fixed]],
+    ];
+  }
+
+  /**
+   * Builds a component manager that knows one component.
+   *
+   * @param array<string, array<string, mixed>> $props
+   *   The prop schemas keyed by prop name.
+   * @param int|null $calls
+   *   The number of calls to getDefinition() to expect, or NULL for any.
+   */
+  private function managerWith(array $props, ?int $calls = NULL): ComponentPluginManager {
+    $components = $this->createMock(ComponentPluginManager::class);
+    $components->expects($calls === NULL ? $this->any() : $this->exactly($calls))
+      ->method('getDefinition')
+      ->with('x:y', FALSE)
+      ->willReturn(['props' => ['properties' => $props]]);
+    return $components;
+  }
+
+  /**
+   * Builds the context of a template that belongs to the component x:y.
+   *
+   * @param array<string, string> $values
+   *   The values of the props keyed by prop name.
+   *
+   * @return array<string, mixed>
+   *   The template variables.
+   */
+  private static function context(array $values): array {
+    return ['attributes' => new Attribute(['data-component-id' => 'x:y'])] + $values;
   }
 
   /**
    * A value that is not a layout gets the class of the default layout.
    */
   public function testFallsBackToTheDefaultLayout(): void {
-    $default = $this->extension->grid(Layout::DEFAULT)['class'];
-    $this->assertSame($default, $this->extension->grid(NULL)['class']);
-    $this->assertSame($default, $this->extension->grid(5)['class']);
-    $this->assertSame($default, $this->extension->grid('t1 t2 |')['class']);
-    $this->assertSame($default, $this->extension->grid('  t1 t2   |  t3 t4 ')['class']);
+    $default = $this->extension->grid([], Layout::DEFAULT)['class'];
+    $this->assertSame($default, $this->extension->grid([], NULL)['class']);
+    $this->assertSame($default, $this->extension->grid([], 5)['class']);
+    $this->assertSame($default, $this->extension->grid([], 't1 t2 |')['class']);
+    $this->assertSame($default, $this->extension->grid([], '  t1 t2   |  t3 t4 ')['class']);
     $this->assertStringStartsWith('canvas-tiles--', $default);
   }
 
@@ -53,18 +121,18 @@ final class TilesExtensionTest extends UnitTestCase {
    * Different layouts get different classes.
    */
   public function testClassFollowsTheLayout(): void {
-    $a = $this->extension->grid('t1 t2')['class'];
-    $b = $this->extension->grid('t1 | t2')['class'];
-    $c = $this->extension->grid('t1 t2 @small: 2')['class'];
+    $a = $this->extension->grid([], 't1 t2')['class'];
+    $b = $this->extension->grid([], 't1 | t2')['class'];
+    $c = $this->extension->grid([], 't1 t2 @small: 2')['class'];
     $this->assertCount(3, array_unique([$a, $b, $c]));
-    $this->assertSame($a, $this->extension->grid('t1 t2')['class']);
+    $this->assertSame($a, $this->extension->grid([], 't1 t2')['class']);
   }
 
   /**
    * A layout with a row to swipe through is made reachable.
    */
   public function testSwipeAttributes(): void {
-    $grid = $this->extension->grid('t1 t2 @small: swipe');
+    $grid = $this->extension->grid([], 't1 t2 @small: swipe');
     $this->assertTrue($grid['swipes']);
     $html = (string) $grid['attributes'];
     $this->assertStringContainsString('tabindex="0"', $html);
@@ -77,7 +145,7 @@ final class TilesExtensionTest extends UnitTestCase {
    * A layout without a swipe has only the class.
    */
   public function testNoSwipeAttributes(): void {
-    $grid = $this->extension->grid('t1 t2 @small: 1');
+    $grid = $this->extension->grid([], 't1 t2 @small: 1');
     $this->assertFalse($grid['swipes']);
     $html = (string) $grid['attributes'];
     $this->assertStringNotContainsString('tabindex', $html);
@@ -90,7 +158,7 @@ final class TilesExtensionTest extends UnitTestCase {
    * The rules sit in a style element, the container class is fixed.
    */
   public function testStyleAndContainer(): void {
-    $grid = $this->extension->grid('t1 t2');
+    $grid = $this->extension->grid([], 't1 t2');
     $style = (string) $grid['style'];
     $this->assertStringStartsWith('<style>', $style);
     $this->assertStringEndsWith('</style>', $style);
@@ -104,6 +172,109 @@ final class TilesExtensionTest extends UnitTestCase {
   public function testFunctionName(): void {
     $names = array_map(static fn ($function): string => $function->getName(), $this->extension->getFunctions());
     $this->assertSame(['canvas_tiles'], $names);
+  }
+
+  /**
+   * The widths of the prop of the component are used for a fixed column.
+   */
+  public function testFixedColumnUsesTheWidthOfTheProp(): void {
+    $extension = $this->extensionWith($this->managerWith(['layout' => self::layoutProp(['sidebar' => '20rem'])]));
+    $layout = 't1 t2 / 6:sidebar 6';
+    $style = (string) $extension->grid(self::context(['layout' => $layout]), $layout)['style'];
+    $this->assertStringContainsString('min(100%,var(--canvas-tiles-column-sidebar,20rem)) minmax(0,6fr)', $style);
+  }
+
+  /**
+   * Without attributes in the context a custom name is a share.
+   */
+  public function testFixedColumnWithoutAttributesIsShare(): void {
+    $components = $this->createMock(ComponentPluginManager::class);
+    $components->expects($this->never())->method('getDefinition');
+    $extension = $this->extensionWith($components);
+    $layout = 't1 t2 / 6:sidebar 6';
+    $style = (string) $extension->grid(['layout' => $layout], $layout)['style'];
+    $this->assertStringContainsString('grid-template-columns:minmax(0,6fr) minmax(0,6fr);', $style);
+    $this->assertStringNotContainsString('--canvas-tiles-column-sidebar', $style);
+  }
+
+  /**
+   * Without a definition the built-in widths apply.
+   */
+  public function testFixedColumnWithoutDefinitionUsesBuiltIns(): void {
+    $components = $this->createMock(ComponentPluginManager::class);
+    $components->method('getDefinition')->willReturn(FALSE);
+    $extension = $this->extensionWith($components);
+    $layout = 't1 t2 / 6:medium 6';
+    $style = (string) $extension->grid(self::context(['layout' => $layout]), $layout)['style'];
+    $this->assertStringContainsString('min(100%,var(--canvas-tiles-column-medium,18rem))', $style);
+  }
+
+  /**
+   * A prop that holds another string is not the prop of the grid.
+   */
+  public function testFixedColumnNeedsPropHoldingLayout(): void {
+    $extension = $this->extensionWith($this->managerWith(['layout' => self::layoutProp(['sidebar' => '20rem'])]));
+    $layout = 't1 t2 / 6:sidebar 6';
+    $style = (string) $extension->grid(self::context(['layout' => 't1 t2']), $layout)['style'];
+    $this->assertStringNotContainsString('--canvas-tiles-column-sidebar', $style);
+    $this->assertStringContainsString('min(100%,var(--canvas-tiles-column-medium', (string) $extension->grid(
+      self::context(['layout' => 't1 t2']),
+      't1 t2 / 6:medium 6',
+    )['style']);
+  }
+
+  /**
+   * The prop argument picks the prop when two hold the same string.
+   */
+  public function testPropArgumentPicksTheProp(): void {
+    $extension = $this->extensionWith($this->managerWith([
+      'first' => self::layoutProp(['sidebar' => '20rem']),
+      'second' => self::layoutProp(['sidebar' => '30rem']),
+    ]));
+    $layout = 't1 t2 / 6:sidebar 6';
+    $context = self::context(['first' => $layout, 'second' => $layout]);
+    $this->assertStringContainsString('sidebar,20rem', (string) $extension->grid($context, $layout)['style']);
+    $this->assertStringContainsString('sidebar,20rem', (string) $extension->grid($context, $layout, 'first')['style']);
+    $this->assertStringContainsString('sidebar,30rem', (string) $extension->grid($context, $layout, 'second')['style']);
+    // A prop that does not exist gives the widths every grid has.
+    $style = (string) $extension->grid($context, $layout, 'missing')['style'];
+    $this->assertStringNotContainsString('--canvas-tiles-column-sidebar', $style);
+  }
+
+  /**
+   * The widths are part of what the class is made from.
+   */
+  public function testClassFollowsTheFixedWidths(): void {
+    $layout = 't1 t2 / 6:sidebar 6';
+    $narrow = $this->extensionWith($this->managerWith(['layout' => self::layoutProp(['sidebar' => '20rem'])]));
+    $wide = $this->extensionWith($this->managerWith(['layout' => self::layoutProp(['sidebar' => '30rem'])]));
+    $context = self::context(['layout' => $layout]);
+    $a = $narrow->grid($context, $layout)['class'];
+    $b = $wide->grid($context, $layout)['class'];
+    $this->assertNotSame($a, $b);
+    $this->assertSame($a, $narrow->grid($context, $layout)['class']);
+  }
+
+  /**
+   * A layout without a fixed column does not look up the component.
+   */
+  public function testNoLookupWithoutFixedColumns(): void {
+    $components = $this->createMock(ComponentPluginManager::class);
+    $components->expects($this->never())->method('getDefinition');
+    $extension = $this->extensionWith($components);
+    $context = self::context(['layout' => 't1 t2 / 6:fit 6']);
+    $extension->grid($context, 't1 t2');
+    $extension->grid($context, 't1 t2 / 6:fit 6');
+    $extension->grid($context, 't1 t2 @small: 1');
+    $extension->grid($context, NULL);
+  }
+
+  /**
+   * The function receives the template context.
+   */
+  public function testFunctionNeedsContext(): void {
+    $functions = $this->extension->getFunctions();
+    $this->assertTrue($functions[0]->needsContext());
   }
 
 }
