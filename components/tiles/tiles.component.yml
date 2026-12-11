@@ -45,25 +45,20 @@ props:
         large: Large
     row_height:
       type: string
-      title: Row height
+      title: Tile height
+      description: 'A shape sets the least height: a tile still grows when its content is taller.'
       enum:
         - auto
         - equal
-        - small
-        - medium
-        - large
         - square
         - 4-3
         - 16-9
       meta:enum:
-        auto: Fit the content
-        equal: All rows as tall as the tallest
-        small: At least small
-        medium: At least medium
-        large: At least large
-        square: Square tiles
-        4-3: Tiles of 4 by 3
-        16-9: Tiles of 16 by 9
+        auto: As tall as the content
+        equal: Every row as tall as the tallest
+        square: Square
+        4-3: Landscape (4 by 3)
+        16-9: Wide (16 by 9)
       examples:
         - auto
     align:

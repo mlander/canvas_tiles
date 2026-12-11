@@ -40,7 +40,8 @@
 .canvas-tiles--row-gap-large { row-gap: var(--canvas-tiles-step-large); }
 
 /* Row height: as tall as the content, all as tall as the tallest row, or at
-   least a height the theme can set. */
+   least a height the theme can set. The Tiles component does not offer the
+   least heights; they are for a grid of a theme. */
 .canvas-tiles--rows-equal { grid-auto-rows: minmax(4rem, 1fr); }
 .canvas-tiles--rows-small { grid-auto-rows: minmax(var(--canvas-tiles-row-small, 8rem), auto); }
 .canvas-tiles--rows-medium { grid-auto-rows: minmax(var(--canvas-tiles-row-medium, 16rem), auto); }

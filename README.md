@@ -21,8 +21,9 @@ Experimental. It needs Drupal 11.3 and Drupal Canvas, and does not patch Canvas.
 - **Canvas keeps working as usual.** Deleting, duplicating or dropping a
   component in a grid by hand keeps the grid in order, and one Undo reverts it.
 
-The `Tiles` component also has a gap, a row gap, a row height (fit the content,
-equal rows, a least height or a tile shape) and a content position (top,
+The `Tiles` component also has a gap, a row gap, a tile height (as tall as the
+content, every row as tall as the tallest, or a shape: square, 4 by 3, 16 by 9)
+and a content position (top,
 middle, bottom, or top with the last item at the bottom, which lines up
 buttons across a row).
 
@@ -169,7 +170,7 @@ own can use the same ones.
 | `canvas-tiles--gap-small`, `-medium`, `-large` | The gap. |
 | `canvas-tiles--row-gap-none`, `-small`, `-medium`, `-large` | A row gap of its own. |
 | `canvas-tiles--rows-equal` | All rows as tall as the tallest. |
-| `canvas-tiles--rows-small`, `-medium`, `-large` | A least row height. |
+| `canvas-tiles--rows-small`, `-medium`, `-large` | A least row height. Not offered by `Tiles`; for a grid of your own. |
 | `canvas-tiles--rows-square`, `-4-3`, `-16-9` | A tile of one cell has this shape, unless its content is taller. This holds for columns of equal width and the default swipe width; rows are sized from the average column. |
 | `canvas-tiles--align-center`, `-bottom` | Where content sits in a tile. |
 | `canvas-tiles--align-last-bottom` | Content at the top, the last item of each tile at the bottom. |
