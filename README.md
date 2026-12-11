@@ -22,7 +22,9 @@ Experimental. It needs Drupal 11.3 and Drupal Canvas, and does not patch Canvas.
   component in a grid by hand keeps the grid in order, and one Undo reverts it.
 
 The `Tiles` component also has a gap, a row gap, a row height (fit the content,
-equal rows, a least height or a tile shape) and a content position.
+equal rows, a least height or a tile shape) and a content position (top,
+middle, bottom, or top with the last item at the bottom, which lines up
+buttons across a row).
 
 ## Components
 
@@ -59,6 +61,10 @@ with the value the grid sets:
   justify-content: var(--canvas-tiles-align, flex-start);
 }
 ```
+
+A tile laid out this way also follows "Top, with the last item at the bottom":
+the grid gives the last element inside each tile `margin-block-start: auto`.
+The element must be a direct child of the tile.
 
 ## A grid of your own
 
@@ -166,6 +172,7 @@ own can use the same ones.
 | `canvas-tiles--rows-small`, `-medium`, `-large` | A least row height. |
 | `canvas-tiles--rows-square`, `-4-3`, `-16-9` | A tile of one cell has this shape, unless its content is taller. This holds for columns of equal width and the default swipe width; rows are sized from the average column. |
 | `canvas-tiles--align-center`, `-bottom` | Where content sits in a tile. |
+| `canvas-tiles--align-last-bottom` | Content at the top, the last item of each tile at the bottom. |
 
 ## Breakpoints
 

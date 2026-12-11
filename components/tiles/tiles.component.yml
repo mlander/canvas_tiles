@@ -69,15 +69,17 @@ props:
     align:
       type: string
       title: Content position
-      description: 'Where the content sits in a tile that is taller than its content.'
+      description: 'Where the content sits in a tile that is taller than its content. With the last item at the bottom, buttons or links line up across a row.'
       enum:
         - top
         - center
         - bottom
+        - last-bottom
       meta:enum:
         top: Top
         center: Middle
         bottom: Bottom
+        last-bottom: Top, with the last item at the bottom
       examples:
         - top
 slots:

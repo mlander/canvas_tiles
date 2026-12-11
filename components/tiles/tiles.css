@@ -64,4 +64,8 @@
    module does. */
 .canvas-tiles--align-center { --canvas-tiles-align: center; }
 .canvas-tiles--align-bottom { --canvas-tiles-align: flex-end; }
+/* Top, with the last item at the bottom: a button or link at the end of each
+   tile lines up across a row. It takes the free space of a tile that stacks
+   its content as a flex column, and does nothing in a tile with one item. */
+.canvas-tiles--align-last-bottom > * > :last-child:not(:first-child) { margin-block-start: auto; }
 .canvas-tiles > * { min-width: 0; }
