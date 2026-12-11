@@ -1278,6 +1278,30 @@
         }
       };
 
+      /**
+       * Arrow keys move from tile to tile; with Shift they widen the selection.
+       */
+      const onTileKeyDown = (t) => (e) => {
+        const step = {
+          ArrowLeft: [t.r0, t.c0 - 1], ArrowRight: [t.r0, t.c1 + 1], ArrowUp: [t.r0 - 1, t.c0], ArrowDown: [t.r1 + 1, t.c0],
+        }[e.key];
+        if (!step || swapFrom) {
+          return;
+        }
+        const next = cells.find((cell) => cell.r0 <= step[0] && cell.r1 >= step[0]
+          && cell.c0 <= step[1] && cell.c1 >= step[1]);
+        if (!next) {
+          return;
+        }
+        e.preventDefault();
+        e.stopPropagation();
+        const button = diagramRef.current && diagramRef.current.querySelector('[data-tile="' + cellKey(next) + '"]');
+        if (button) {
+          button.focus();
+        }
+        pick(next, e);
+      };
+
       const onKeyDown = (e) => {
         if (e.key === 'Escape' && (sel || swapFrom)) {
           e.stopPropagation();
@@ -1782,6 +1806,7 @@
             onFocus: () => pointTo(t),
             onBlur: () => pointTo(null),
             onClick: onTileClick(t),
+            onKeyDown: onTileKeyDown(t),
             onDoubleClick: () => { if (!swapFrom) { open(t); } },
           }, t.n ? h('span', { className: 'canvas-tiles-editor__number' }, String(t.n)) : null);
         }),
@@ -1900,19 +1925,21 @@
             onClick: () => commit(addRow, null),
           }, '+')
         ),
+        // What the selection can do sits right under the diagram; the
+        // quieter controls follow.
+        editable && h('div', { className: 'canvas-tiles-editor__actions' },
+          actions,
+          hint && h('p', { className: 'canvas-tiles-editor__hint', 'aria-live': 'polite' }, hint)
+        ),
         pictured && columnControls,
+        notes,
         !(flowing && !point) && h('p', { className: 'canvas-tiles-editor__count' },
           plural(total, 'tile'),
           withContent > 0 && h('span', { className: 'canvas-tiles-editor__legend' },
             h('span', { className: 'canvas-tiles-editor__dot', 'aria-hidden': 'true' }),
             withContent + ' with content')
         ),
-        editable && h('div', { className: 'canvas-tiles-editor__actions' },
-          actions,
-          hint && h('p', { className: 'canvas-tiles-editor__hint', 'aria-live': 'polite' }, hint)
-        ),
-        outline && h('style', null, outline),
-        notes
+        outline && h('style', null, outline)
       );
     }
 

@@ -1,0 +1,248 @@
+# Canvas Tiles
+
+A grid layout for Drupal Canvas. Editors build rows and columns in a diagram,
+merge cells into larger tiles and decide what the grid does at each breakpoint.
+Every tile is a component with one slot that holds any other components.
+
+Experimental. It needs Drupal 11.3 and Drupal Canvas, and does not patch Canvas.
+
+## What editors get
+
+- **A diagram** of the grid in the component form. Add and remove rows and
+  columns, drag across cells to merge them, split, swap, resize columns.
+- **Presets**, including layouts saved on the site.
+- **A layout per breakpoint**: the default layout, tiles in a number of columns
+  (optionally last tile first), as many columns as fit, one row to swipe
+  through, or an arrangement of its own.
+- **Tiles in as many columns as fit**, at every width, with no breakpoints.
+- **Links to the page preview**: pointing at a tile outlines it in the preview
+  and the other way round, and the editor follows the preview to the breakpoint
+  it shows.
+- **Canvas keeps working as usual.** Deleting, duplicating or dropping a
+  component in a grid by hand keeps the grid in order, and one Undo reverts it.
+
+The `Tiles` component also has a gap, a row gap, a row height (fit the content,
+equal rows, a least height or a tile shape) and a content position.
+
+## Components
+
+| Component | Purpose |
+|---|---|
+| `canvas_tiles:tiles` | The grid. One layout prop, one slot. |
+| `canvas_tiles:tile` | A plain tile. One slot, and a switch to stay in view while the page scrolls. |
+
+The `canvas_tiles_example` submodule shows a tile with settings of its own
+(`panel`), a grid with a heading and its own settings (`section`) and a
+component with two grids (`split`).
+
+## A tile of your own
+
+Any component with a slot can be a tile. Declare it in its `*.component.yml`:
+
+```yaml
+thirdPartySettings:
+  canvas_tiles:
+    tile: true
+    # Optional. The slot that takes the content; the first slot when left out.
+    slot: content
+    # Optional. Grids that name no tile are made of this component.
+    default: true
+```
+
+To follow the content position of the grid, lay out the content of the tile
+with the value the grid sets:
+
+```css
+.my-tile {
+  display: flex;
+  flex-direction: column;
+  justify-content: var(--canvas-tiles-align, flex-start);
+}
+```
+
+## A grid of your own
+
+A component is a grid when it has a prop of the layout type. It may have
+several, one per slot.
+
+```yaml
+props:
+  type: object
+  required: [layout]
+  properties:
+    layout:
+      type: string
+      title: Layout
+      $ref: json-schema-definitions://canvas_tiles.module/layout
+      examples: ['t1 t2 t3']
+slots:
+  tiles:
+    title: Tiles
+libraryOverrides:
+  dependencies:
+    - core/components.canvas_tiles--tiles
+```
+
+In the template, `canvas_tiles()` turns the layout into a class and a style
+element:
+
+```twig
+{% set grid = canvas_tiles(layout) %}
+<div{{ attributes.addClass(grid.container) }}>
+  <div class="canvas-tiles {{ grid.class }}"{% if grid.swipes %} tabindex="0"{% endif %}>
+    {% block tiles %}{% endblock %}
+    {{ grid.style }}
+  </div>
+</div>
+```
+
+- `grid.container` goes on an element that is as wide as the grid. Breakpoints
+  that only ask for a width are measured on that element, not on the window, so
+  a grid in a narrow column responds to the column.
+- `grid.swipes` is true when the layout shows a row to swipe through at some
+  width. The grid then needs `tabindex="0"` so the keyboard can scroll it.
+
+### Settings on the layout prop
+
+Everything about a grid that the theme decides goes on the prop, under
+`x-canvas-tiles`. All of it is optional.
+
+```yaml
+layout:
+  type: string
+  $ref: json-schema-definitions://canvas_tiles.module/layout
+  x-canvas-tiles:
+    # The slot that holds the tiles. Without it the layout props take the
+    # slots in order.
+    slot: tiles
+    # The component the tiles are made of. Without it: the tile declared as
+    # the default, else the plain Tile.
+    tile: 'mytheme:panel'
+    # Column widths snap to this many units. 12 when left out.
+    units: 12
+    # The narrowest a column can be made, in units. A sixth of the units when
+    # left out. This also limits how many columns fit.
+    column_width: { min: 2 }
+    # How many columns and rows the default layout may have.
+    columns: { min: 2, max: 4 }
+    rows: { max: 3 }
+    # Presets offered in place of the built-in ones.
+    presets:
+      - { label: 'Feature', layout: 't1 t1 t2 | t3 t4 t2 / 6 3 3' }
+      - { label: 'Pair', layout: 't1 t2 @small: 1 reversed' }
+    # Parts of the editor to leave out. Each is on unless set to false.
+    editor:
+      presets: false
+      save_presets: false
+      breakpoints: false
+      fit: false
+      swipe: false
+      reversed: false
+      own_layout: false
+      resize: false
+      column_widths: false
+      merge: false
+      swap: false
+```
+
+The limits and the `editor` settings change what the editor offers. They do not
+change how a stored layout is shown.
+
+### Classes for a grid of your own
+
+The `Tiles` component puts these classes on the grid element. A grid of your
+own can use the same ones.
+
+| Class | Effect |
+|---|---|
+| `canvas-tiles--gap-small`, `-medium`, `-large` | The gap. |
+| `canvas-tiles--row-gap-none`, `-small`, `-medium`, `-large` | A row gap of its own. |
+| `canvas-tiles--rows-equal` | All rows as tall as the tallest. |
+| `canvas-tiles--rows-small`, `-medium`, `-large` | A least row height. |
+| `canvas-tiles--rows-square`, `-4-3`, `-16-9` | A tile of one cell has this shape, unless its content is taller. |
+| `canvas-tiles--align-center`, `-bottom` | Where content sits in a tile. |
+
+## Breakpoints
+
+The breakpoints of a grid come from the default theme (then its base themes),
+from the group `THEME.canvas_tiles` in `THEME.breakpoints.yml`. Without that
+group there is one built-in breakpoint: at most 40rem wide, one column.
+
+```yaml
+mytheme.canvas_tiles.medium:
+  label: Medium
+  mediaQuery: '(max-width: 60rem)'
+  weight: 0
+  group: mytheme.canvas_tiles
+mytheme.canvas_tiles.small:
+  label: Small
+  mediaQuery: '(max-width: 40rem)'
+  weight: 1
+  group: mytheme.canvas_tiles
+  # Optional. What the breakpoint does until an editor decides otherwise.
+  canvas_tiles:
+    columns: 1
+```
+
+A query made only of `min-width` and `max-width` is measured on the grid. Any
+other query is measured on the window. Later breakpoints win. The name
+`default` is taken: it stands for every width.
+
+## CSS variables
+
+| Variable | Default | Sets |
+|---|---|---|
+| `--canvas-tiles-gap-small`, `-medium`, `-large` | grow with the grid, up to 0.5rem, 1.5rem, 3rem | The gaps. |
+| `--canvas-tiles-row-small`, `-medium`, `-large` | 8rem, 16rem, 24rem | The least row heights. |
+| `--canvas-tiles-fit-small`, `-medium`, `-large` | 12rem, 16rem, 24rem | The least column width where as many columns as fit are shown. |
+| `--canvas-tiles-column-small`, `-medium`, `-large` | 12rem, 18rem, 24rem | The width of a fixed column. |
+| `--canvas-tiles-swipe-width` | 80% | The width of a tile in a row to swipe through. |
+| `--canvas-tiles-sticky-top` | 1rem | How far from the top a sticky tile stays. |
+
+## The layout format
+
+The layout prop holds one string.
+
+```
+t1 t1 t2 | t3 t4 t2 / 6 3:fit 3 @medium: 2 @small: 1 reversed
+```
+
+- **Rows** are separated by ` | `, cells by a space. A cell is `t<number>` or
+  `.` for an empty cell. The component in position *k* of the slot is tile *k*.
+  A tile must be a rectangle.
+- **Column widths** may follow after ` / `, one whole number per column. A
+  number may carry `:fit` (as wide as its content) or `:small`, `:medium`,
+  `:large` (a fixed width).
+- **A part per breakpoint** may follow: ` @<name>: ` and then one of
+  - another arrangement,
+  - a number of columns, optionally followed by ` reversed`,
+  - `auto small`, `auto medium` or `auto large`: as many columns as fit,
+  - `swipe`: one row to swipe through,
+  - `inherit`: the default layout.
+- `@default: auto medium` lets the tiles follow each other at every width.
+
+## Saved presets
+
+Editors with the permission "Save and delete Canvas Tiles layout presets" can
+save the layout of a grid as a preset. Presets are stored in the configuration
+object `canvas_tiles.presets`, so every editor sees them and they deploy with
+the site. Saving one on a live site changes configuration there.
+
+## How it works, and what it depends on
+
+- The diagram replaces the form input of the layout prop. Canvas has no
+  supported way yet for a module to register an input of its own, so the module
+  wraps the input component Canvas uses.
+- An edit changes the layout string and the list of tiles together, in one
+  update of the Canvas store, which Canvas publishes for extensions.
+- Canvas recognises a prop type only when a prop is exactly that type. A layout
+  prop with settings is therefore recognised by the pattern of the type.
+
+These rest on parts of Canvas that are not a public API yet and may change.
+
+## Tests
+
+```
+node tests/js/tiles-model.test.js
+vendor/bin/phpunit -c web/core/phpunit.xml.dist web/modules/custom/canvas_tiles/tests/src/Unit
+```
