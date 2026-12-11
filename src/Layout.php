@@ -90,8 +90,9 @@ final class Layout {
   public const EQUAL = 'equal';
 
   /**
-   * The height of a row that is as tall as its content, whatever the grid
-   * sets for its rows.
+   * The height of a row that is as tall as its content.
+   *
+   * It holds whatever the grid sets for its rows.
    */
   public const CONTENT = 'auto';
 
