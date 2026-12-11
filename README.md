@@ -24,8 +24,8 @@ Experimental. It needs Drupal 11.3 and Drupal Canvas, and does not patch Canvas.
 The `Tiles` component also has a gap, a row gap, a tile height (as tall as the
 content, every row as tall as the tallest, or a shape: square, 4 by 3, 16 by 9)
 and a content position (top,
-middle, bottom, or top with the last item at the bottom, which lines up
-buttons across a row).
+middle, bottom, top with the last item at the bottom, which lines up buttons
+across a row, or stretched to fill the tile).
 
 ## Components
 
@@ -207,6 +207,7 @@ own can use the same ones.
 | `canvas-tiles--rows-square`, `-4-3`, `-16-9` | A tile of one cell has this shape, unless its content is taller. This holds for columns of equal width and the default swipe width; rows are sized from the average column. |
 | `canvas-tiles--align-center`, `-bottom` | Where content sits in a tile. |
 | `canvas-tiles--align-last-bottom` | Content at the top, the last item of each tile at the bottom. |
+| `canvas-tiles--align-stretch` | The items of each tile grow to fill its height. What is inside an item has to fill it in turn, for example with `height: 100%`. |
 
 ## Breakpoints
 

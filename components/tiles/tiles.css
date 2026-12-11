@@ -72,4 +72,11 @@
 .canvas-tiles--align-last-bottom > :not([class*="canvas-tile--align-"]) > :last-child:not(:first-child) {
   margin-block-start: auto;
 }
+
+/* Stretched to fill the tile: the items of each tile share the height it has
+   left. Like the rule above it needs a tile that stacks its content as a flex
+   column, and it leaves a tile with a position of its own alone. */
+.canvas-tiles--align-stretch > :not([class*="canvas-tile--align-"]) > * {
+  flex-grow: 1;
+}
 .canvas-tiles > * { min-width: 0; }

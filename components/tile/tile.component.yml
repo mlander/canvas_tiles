@@ -21,11 +21,13 @@ props:
         - center
         - bottom
         - last-bottom
+        - stretch
       meta:enum:
         top: Top
         center: Middle
         bottom: Bottom
         last-bottom: Top, with the last item at the bottom
+        stretch: Stretched to fill the tile
 slots:
   content:
     title: Content

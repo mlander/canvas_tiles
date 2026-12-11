@@ -7,7 +7,8 @@
 
 /* A position of its own, in place of the one the grid sets. */
 .canvas-tile--align-top,
-.canvas-tile--align-last-bottom {
+.canvas-tile--align-last-bottom,
+.canvas-tile--align-stretch {
   justify-content: flex-start;
 }
 
@@ -21,6 +22,11 @@
 
 .canvas-tile--align-last-bottom > :last-child:not(:first-child) {
   margin-block-start: auto;
+}
+
+/* Stretched: the items share the height the tile has left. */
+.canvas-tile--align-stretch > * {
+  flex-grow: 1;
 }
 
 /* A tile that stays in view while a taller tile next to it scrolls past. It
