@@ -347,6 +347,16 @@
   transition: background-color 120ms;
 }
 
+/* A short line where the border runs between tiles: it can be dragged. */
+.canvas-tiles-editor__resize-mark {
+  position: absolute;
+  left: 4px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--gray-a7, rgba(0, 0, 0, 0.25));
+  pointer-events: none;
+}
+
 .canvas-tiles-editor__resize:hover::after,
 .canvas-tiles-editor__resize:focus-visible::after,
 .canvas-tiles-editor__resize.is-active::after {

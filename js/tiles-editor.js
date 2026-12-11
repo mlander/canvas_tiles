@@ -1812,6 +1812,26 @@
         flowing && h('p', { className: 'canvas-tiles-editor__note' }, flowNote)
       );
 
+      // The rows where the border after a column runs between tiles; a merged
+      // tile lies across it in the other rows. A border that can be dragged
+      // shows a short line there, so it can be found without pointing at it.
+      const openRuns = (i) => {
+        const runs = [];
+        range(rowCount).forEach((r) => {
+          if (cells.some((t) => t.c0 <= i && t.c1 > i && t.r0 <= r && t.r1 >= r)) {
+            return;
+          }
+          const last = runs[runs.length - 1];
+          if (last && last.to === r - 1) {
+            last.to = r;
+          }
+          else {
+            runs.push({ from: r, to: r });
+          }
+        });
+        return runs;
+      };
+
       const diagram = h('div', {
         ref: diagramRef,
         className: 'canvas-tiles-editor__diagram' + (editable ? '' : ' is-fixed'),
@@ -1885,7 +1905,16 @@
           style: { left },
           onPointerDown: startResize(i),
           onKeyDown: nudge(i),
-        }))
+        }, openRuns(i).map((run) => h('span', {
+          key: run.from,
+          className: 'canvas-tiles-editor__resize-mark',
+          'aria-hidden': 'true',
+          // Rows are equally tall with a gap of 4px between them.
+          style: {
+            top: 'calc(' + run.from + ' * (100% + 4px) / ' + rowCount + ' + 6px)',
+            height: 'calc(' + (run.to - run.from + 1) + ' * (100% + 4px) / ' + rowCount + ' - 16px)',
+          },
+        }))))
       );
 
       return h('div', { className: 'canvas-tiles-editor__grid-editor', onKeyDown },
