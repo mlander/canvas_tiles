@@ -2,9 +2,9 @@
   "$defs": {
     "layout": {
       "title": "Tiles layout",
-      "$comment": "An arrangement of tiles: rows separated by ' | ', cells by a space, each cell t<number> or '.' for an empty cell. Column widths may follow after ' / '. Then one ' @<breakpoint>: ' part per breakpoint, holding another arrangement, a number of columns (followed by ' reversed' to show the last tile first), 'auto small', 'auto medium' or 'auto large' for as many columns as fit at that least width, 'swipe' for one row to swipe through, or 'inherit'. The breakpoint name 'default' stands for every width. The pattern checks the format; Drupal\\canvas_tiles\\Layout also checks that every tile is a rectangle.",
+      "$comment": "An arrangement of tiles: rows separated by ' | ', cells by a space, each cell t<number> or '.' for an empty cell. Column widths may follow after ' / ', each a number of shares, optionally followed by ':fit' (as wide as its content) or ':small', ':medium' or ':large' (a fixed width). Then one ' @<breakpoint>: ' part per breakpoint, holding another arrangement, a number of columns (followed by ' reversed' to show the last tile first), 'auto small', 'auto medium' or 'auto large' for as many columns as fit at that least width, 'swipe' for one row to swipe through, or 'inherit'. The breakpoint name 'default' stands for every width. The pattern checks the format; Drupal\\canvas_tiles\\Layout also checks that every tile is a rectangle.",
       "type": "string",
-      "pattern": "^(t[1-9][0-9]*|\\.)( (t[1-9][0-9]*|\\.))*( \\| (t[1-9][0-9]*|\\.)( (t[1-9][0-9]*|\\.))*)*( / [1-9][0-9]*( [1-9][0-9]*)*)?( @[a-z0-9_]+: ((t[1-9][0-9]*|\\.)( (t[1-9][0-9]*|\\.))*( \\| (t[1-9][0-9]*|\\.)( (t[1-9][0-9]*|\\.))*)*( / [1-9][0-9]*( [1-9][0-9]*)*)?|[1-9][0-9]?( reversed)?|auto (small|medium|large)|swipe|inherit))*$"
+      "pattern": "^(t[1-9][0-9]*|\\.)( (t[1-9][0-9]*|\\.))*( \\| (t[1-9][0-9]*|\\.)( (t[1-9][0-9]*|\\.))*)*( / [1-9][0-9]*(:(fit|small|medium|large))?( [1-9][0-9]*(:(fit|small|medium|large))?)*)?( @[a-z0-9_]+: ((t[1-9][0-9]*|\\.)( (t[1-9][0-9]*|\\.))*( \\| (t[1-9][0-9]*|\\.)( (t[1-9][0-9]*|\\.))*)*( / [1-9][0-9]*(:(fit|small|medium|large))?( [1-9][0-9]*(:(fit|small|medium|large))?)*)?|[1-9][0-9]?( reversed)?|auto (small|medium|large)|swipe|inherit))*$"
     }
   }
 }

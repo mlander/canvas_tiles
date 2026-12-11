@@ -20,6 +20,23 @@ use Drupal\Core\Theme\ComponentPluginManager;
  */
 final class CanvasTilesHooks {
 
+  /**
+   * The parts of the grid editor a layout prop can leave out.
+   */
+  private const EDITOR_PARTS = [
+    'presets',
+    'save_presets',
+    'breakpoints',
+    'fit',
+    'swipe',
+    'reversed',
+    'own_layout',
+    'resize',
+    'column_widths',
+    'merge',
+    'swap',
+  ];
+
   public function __construct(
     private readonly ComponentPluginManager $componentPluginManager,
     private readonly Breakpoints $breakpoints,
@@ -118,6 +135,22 @@ final class CanvasTilesHooks {
    *         presets:
    *           - { label: 'Feature', layout: 't1 t1 t2 | t3 t4 t2 / 6 3 3' }
    *           - { label: 'Pair', layout: 't1 t2 @small: 1 reversed' }
+   *         # Parts of the grid editor to leave out for this grid. Each part
+   *         # is on unless it is set to false here:
+   *         # - presets: the presets, built-in, listed above and saved.
+   *         # - save_presets: saving the layout as a preset.
+   *         # - breakpoints: a layout per breakpoint.
+   *         # - fit: tiles in as many columns as fit.
+   *         # - swipe: one row to swipe through, at a breakpoint.
+   *         # - reversed: the last tile first, at a breakpoint.
+   *         # - own_layout: an arrangement of its own, at a breakpoint.
+   *         # - resize: dragging the border between two columns.
+   *         # - column_widths: a column as wide as its content, or fixed.
+   *         # - merge: merging tiles and splitting them again.
+   *         # - swap: letting two tiles change places.
+   *         # A layout that already uses a part keeps it; the editor only
+   *         # stops offering it.
+   *         editor: { swipe: false, column_widths: false }
    *         # How many columns and rows the default layout may have.
    *         columns: { min: 2, max: 4 }
    *         rows: { max: 3 }
@@ -191,7 +224,7 @@ final class CanvasTilesHooks {
    * @param int $position
    *   How many layout props of the component come before this one.
    *
-   * @return array{prop: string, slot: string, units: int, tile: string|null, columns: array{min: int, max: int}, rows: array{min: int, max: int|null}, column_width: array{min: int}, presets: list<array{label: string, layout: string}>|null}
+   * @return array{prop: string, slot: string, units: int, tile: string|null, columns: array{min: int, max: int}, rows: array{min: int, max: int|null}, column_width: array{min: int}, presets: list<array{label: string, layout: string}>|null, editor: array<string, bool>}
    *   The settings, complete and within bounds.
    */
   private function gridSettings(string $prop, array $config, array $slots, int $position): array {
@@ -235,6 +268,10 @@ final class CanvasTilesHooks {
       ],
       'column_width' => ['min' => $least],
       'presets' => $presets,
+      'editor' => \array_combine(self::EDITOR_PARTS, \array_map(
+        static fn (string $part): bool => ($config['editor'][$part] ?? TRUE) !== FALSE,
+        self::EDITOR_PARTS,
+      )),
     ];
   }
 

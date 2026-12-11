@@ -7,15 +7,19 @@
  * number k is the position of a child component in the slot, counted from
  * one, so there is no upper limit. Cells sharing a number form one rectangular
  * tile. Column widths may follow after " / ", one whole number per column:
- * "t1 t1 t2 | t3 t4 t2 / 6 3 3".
+ * "t1 t1 t2 | t3 t4 t2 / 6 3 3". A width can carry a kind after a colon: fit
+ * (as wide as its content), small, medium or large (a fixed width). The number
+ * stays the nominal share: "t1 t2 t3 / 3:medium 6 3:fit".
  *
  * A layout string is the default arrangement, followed by one override per
  * breakpoint: "t1 t2 | t3 t4 @medium: 2 @small: t2 | t1 | t3 | t4". An
  * override is a number (tiles flow in order into that many columns), an
  * arrangement of the same tiles, or "inherit" (no change at this breakpoint).
  *
- * A model is { rows: number[][], cols?: number[] } holding the tile number of
- * each cell, or 0 for an empty cell, and the column widths when they differ.
+ * A model is { rows: number[][], cols?: number[], kinds?: string[] } holding
+ * the tile number of each cell, or 0 for an empty cell, the column widths when
+ * they differ and the kind of each column (an empty string for a share of the
+ * width) when any column has one. Kinds always come with widths.
  * Operations return a change { model, plan }. The new model is always
  * canonical (tiles numbered in reading order). The plan tells the caller what
  * to do with the child components: plan.tiles[i] describes new tile i + 1
@@ -38,7 +42,8 @@
   const ALWAYS = 'default';
   const DEFAULT = 't1 t2 | t3 t4';
   const TOKEN_PATTERN = /^t[1-9][0-9]*$/;
-  const WIDTH_PATTERN = /^[1-9][0-9]*$/;
+  const WIDTH_PATTERN = /^([1-9][0-9]*)(?::(fit|small|medium|large))?$/;
+  const KINDS = ['fit', 'small', 'medium', 'large'];
   const NAME_PATTERN = /^([a-z0-9_]+):\s*(.+)$/;
 
   const PRESETS = [
@@ -96,22 +101,39 @@
     return cols && cols.some((w) => w !== cols[0]) ? cols.slice() : undefined;
   }
 
-  /** A model of the given rows, with column widths when they differ. */
-  function build(rows, cols) {
+  /** Column kinds, or undefined when every column is a share of the width. */
+  function tidyKinds(cols, kinds) {
+    return cols && kinds && kinds.some((k) => k !== '') ? kinds.slice() : undefined;
+  }
+
+  /**
+   * A model of the given rows, with column widths when they differ or when a
+   * column has a kind, and the kinds when there are any.
+   */
+  function build(rows, cols, kinds) {
     const model = { rows };
-    const widths = tidyCols(cols);
+    const types = tidyKinds(cols, kinds);
+    const widths = types ? cols.slice() : tidyCols(cols);
     if (widths) {
       model.cols = widths;
+    }
+    if (types) {
+      model.kinds = types;
     }
     return model;
   }
 
-  /** Gives a change the column widths that belong to its new model. */
-  function keep(change, cols) {
+  /** Gives a change the column widths and kinds that belong to its new model. */
+  function keep(change, cols, kinds) {
     if (change) {
-      change.model = build(change.model.rows, cols);
+      change.model = build(change.model.rows, cols, kinds);
     }
     return change;
+  }
+
+  /** The kinds without the one of a removed column. */
+  function dropKind(kinds, index) {
+    return kinds ? kinds.filter((_, i) => i !== index) : undefined;
   }
 
   /** Parses an arrangement string into a model; null when invalid. */
@@ -153,18 +175,23 @@
     if (parts.length === 1) {
       return { rows };
     }
-    const cols = parts[1].split(/\s+/);
-    if (cols.length !== width || !cols.every((w) => WIDTH_PATTERN.test(w))) {
+    const tokens = parts[1].split(/\s+/);
+    if (tokens.length !== width || !tokens.every((w) => WIDTH_PATTERN.test(w))) {
       return null;
     }
-    return build(rows, cols.map((w) => parseInt(w, 10)));
+    const matches = tokens.map((w) => WIDTH_PATTERN.exec(w));
+    return build(rows, matches.map((m) => parseInt(m[1], 10)), matches.map((m) => m[2] || ''));
   }
 
   function serialize(model) {
     const rows = model.rows
       .map((row) => row.map((n) => (n === 0 ? '.' : 't' + n)).join(' '))
       .join(' | ');
-    return model.cols ? rows + ' / ' + model.cols.join(' ') : rows;
+    if (!model.cols) {
+      return rows;
+    }
+    const widths = model.cols.map((w, i) => (model.kinds && model.kinds[i] ? w + ':' + model.kinds[i] : String(w)));
+    return rows + ' / ' + widths.join(' ');
   }
 
   /**
@@ -321,7 +348,7 @@
 
   /** Renumbers tiles 1..count in reading order of their top-left cells. */
   function canonical(model) {
-    return build(finish(model.rows, {}, []).model.rows, model.cols);
+    return build(finish(model.rows, {}, []).model.rows, model.cols, model.kinds);
   }
 
   /**
@@ -358,7 +385,7 @@
         matrix[y][x] = survivor;
       }
     }
-    return keep(finish(matrix, { [survivor]: found.slice(1) }, []), model.cols);
+    return keep(finish(matrix, { [survivor]: found.slice(1) }, []), model.cols, model.kinds);
   }
 
   function findTile(model, n) {
@@ -385,7 +412,7 @@
         }
       }
     }
-    return keep(finish(matrix, {}, []), model.cols);
+    return keep(finish(matrix, {}, []), model.cols, model.kinds);
   }
 
   function addRow(model) {
@@ -396,7 +423,7 @@
       row.push(-i);
     }
     matrix.push(row);
-    return keep(finish(matrix, {}, []), model.cols);
+    return keep(finish(matrix, {}, []), model.cols, model.kinds);
   }
 
   function addColumn(model, least) {
@@ -405,7 +432,8 @@
     }
     const matrix = cloneRows(model.rows);
     matrix.forEach((row, i) => row.push(-(i + 1)));
-    return keep(finish(matrix, {}, []), widen(model.cols, least));
+    const next = widen(model.cols, least, model.kinds);
+    return keep(finish(matrix, {}, []), next, model.kinds ? model.kinds.concat('') : undefined);
   }
 
   function removeRow(model, index) {
@@ -417,7 +445,7 @@
       .map((t) => t.n);
     const matrix = cloneRows(model.rows);
     matrix.splice(index, 1);
-    return keep(finish(matrix, {}, removed), model.cols);
+    return keep(finish(matrix, {}, removed), model.cols, model.kinds);
   }
 
   function removeColumn(model, index) {
@@ -429,7 +457,7 @@
       .map((t) => t.n);
     const matrix = cloneRows(model.rows);
     matrix.forEach((row) => row.splice(index, 1));
-    return keep(finish(matrix, {}, removed), narrow(model.cols, index));
+    return keep(finish(matrix, {}, removed), narrow(model.cols, index), dropKind(model.kinds, index));
   }
 
   /**
@@ -454,7 +482,7 @@
     if (old.length > total) {
       absorbMap[old[total - 1]] = old.slice(total);
     }
-    return keep(finish(matrix, absorbMap, []), target.cols);
+    return keep(finish(matrix, absorbMap, []), target.cols, target.kinds);
   }
 
   /** Exchanges the places of two tiles. */
@@ -468,13 +496,16 @@
       }
       return n === b ? a : n;
     }));
-    return keep(finish(matrix, {}, []), model.cols);
+    return keep(finish(matrix, {}, []), model.cols, model.kinds);
   }
 
   /* ---- Column widths --------------------------------------------------- */
 
-  /** Widths for a column added at the end: half of the widest column. */
-  function widen(cols, least) {
+  /**
+   * Widths for a column added at the end: half of the widest column. When
+   * columns have kinds the widths stay, so the new column gets the least width.
+   */
+  function widen(cols, least, kinds) {
     if (!cols) {
       return undefined;
     }
@@ -482,7 +513,7 @@
     const taken = Math.floor(cols[widest] / 2);
     // No column wide enough to halve: back to equal widths.
     if (taken < (least || 1)) {
-      return undefined;
+      return kinds ? cols.concat(least || 1) : undefined;
     }
     const next = cols.slice();
     next[widest] -= taken;
@@ -528,6 +559,10 @@
     if (index < 0 || index >= width - 1 || !delta) {
       return null;
     }
+    // Only shares of the width can be traded.
+    if (model.kinds && (model.kinds[index] || model.kinds[index + 1])) {
+      return null;
+    }
     const cols = model.cols ? model.cols.slice() : spread(units, width);
     if (!cols) {
       return null;
@@ -544,12 +579,40 @@
     }
     cols[index] = left;
     cols[index + 1] = pair - left;
-    return build(cloneRows(model.rows), cols);
+    return build(cloneRows(model.rows), cols, model.kinds);
   }
 
   /** The same arrangement with equally wide columns. */
   function equalColumns(model) {
     return { rows: cloneRows(model.rows) };
+  }
+
+  /** The kind of every column; an empty string for a share of the width. */
+  function kinds(model) {
+    return model.kinds ? model.kinds.slice() : model.rows[0].map(() => '');
+  }
+
+  /**
+   * Gives one column a kind, or an empty string to make it a share again.
+   *
+   * Equal columns first get whole units out of the given total. Returns the
+   * new model, or null when the column or kind is unknown or nothing changes.
+   */
+  function setColumnKind(model, index, kind, units) {
+    const width = model.rows[0].length;
+    if (!Number.isInteger(index) || index < 0 || index >= width || (kind !== '' && !KINDS.includes(kind))) {
+      return null;
+    }
+    const next = kinds(model);
+    if (next[index] === kind) {
+      return null;
+    }
+    const cols = model.cols ? model.cols.slice() : spread(units, width);
+    if (!cols) {
+      return null;
+    }
+    next[index] = kind;
+    return build(cloneRows(model.rows), cols, next);
   }
 
   /* ---- Breakpoint overrides -------------------------------------------- */
@@ -572,13 +635,15 @@
       return null;
     }
     let cols = model.cols;
+    let types = model.kinds;
     for (let c = rows[0].length - 1; c >= 0 && rows[0].length > 1; c--) {
       if (rows.every((row) => row[c] === 0)) {
         rows = rows.map((row) => row.filter((_, i) => i !== c));
         cols = narrow(cols, c);
+        types = dropKind(types, c);
       }
     }
-    return build(rows, cols);
+    return build(rows, cols, types);
   }
 
   /**
@@ -594,7 +659,7 @@
         numbers[t.from] = i + 1;
       }
     });
-    return tidy(build(model.rows.map((row) => row.map((n) => numbers[n] || 0)), model.cols));
+    return tidy(build(model.rows.map((row) => row.map((n) => numbers[n] || 0)), model.cols, model.kinds));
   }
 
   /** Applies a change of the default arrangement to a whole layout. */
@@ -621,11 +686,11 @@
       const free = row.indexOf(0);
       if (free !== -1) {
         row[free] = n;
-        return build(rows, model.cols);
+        return build(rows, model.cols, model.kinds);
       }
     }
     rows.push(rows[0].map(() => n));
-    return build(rows, model.cols);
+    return build(rows, model.cols, model.kinds);
   }
 
   /**
@@ -690,7 +755,7 @@
     }
     const numbers = change.plan.tiles.map((t) => t.from || free.shift() || 0);
     const rows = change.model.rows.map((row) => row.map((k) => (k === 0 ? 0 : numbers[k - 1])));
-    return rows.some((row) => row.some((n) => n !== 0)) ? build(rows, change.model.cols) : null;
+    return rows.some((row) => row.some((n) => n !== 0)) ? build(rows, change.model.cols, change.model.kinds) : null;
   }
 
   /**
@@ -725,7 +790,7 @@
     expandRect, canonical, emptyCells,
     merge, canSplit, split, addRow, addColumn, removeRow, removeColumn,
     applyPreset, swap,
-    shares, resizeColumn, equalColumns,
+    shares, resizeColumn, equalColumns, kinds, setColumnKind, COLUMN_KINDS: KINDS,
     applyBase, remap, place, unplaced, flow, orderDiffers, follow,
   };
 });

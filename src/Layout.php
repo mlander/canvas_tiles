@@ -15,7 +15,8 @@ namespace Drupal\canvas_tiles;
  * rows        := row ( " | " row )*
  * row         := cell ( " " cell )*
  * cell        := "t" [1-9][0-9]* | "."
- * widths      := integer ( " " integer )*
+ * widths      := width ( " " width )*
+ * width       := integer ( ":" ( "fit" | "small" | "medium" | "large" ) )?
  * @endcode
  *
  * This class has no Drupal dependencies.
@@ -52,6 +53,13 @@ final class Layout {
   private const FIT = ['small' => '12rem', 'medium' => '16rem', 'large' => '24rem'];
 
   /**
+   * The fixed widths of a column, each the fallback of a CSS variable.
+   *
+   * A theme can set --canvas-tiles-column-small, -medium and -large.
+   */
+  private const COLUMN = ['small' => '12rem', 'medium' => '18rem', 'large' => '24rem'];
+
+  /**
    * What undoes a row to swipe through on the grid element.
    */
   private const NO_SWIPE = ';grid-auto-flow:row;grid-auto-columns:auto;overflow-x:visible;scroll-snap-type:none';
@@ -64,9 +72,9 @@ final class Layout {
   /**
    * Constructs a layout.
    *
-   * @param array{rows: list<list<string>>, widths: list<int>|null} $base
+   * @param array{rows: list<list<string>>, widths: list<int>|null, kinds: list<string>|null} $base
    *   The base arrangement.
-   * @param array<string, array{type: string, columns?: int, arrangement?: array{rows: list<list<string>>, widths: list<int>|null}}> $overrides
+   * @param array<string, array{type: string, columns?: int, arrangement?: array{rows: list<list<string>>, widths: list<int>|null, kinds: list<string>|null}}> $overrides
    *   The overrides keyed by breakpoint name, in the order they were parsed.
    *   The type is one of "columns", "inherit" or "arrangement".
    */
@@ -338,7 +346,7 @@ final class Layout {
    * @param string $text
    *   The text after the breakpoint name.
    *
-   * @return array{type: string, columns?: int, arrangement?: array{rows: list<list<string>>, widths: list<int>|null}}|null
+   * @return array{type: string, columns?: int, arrangement?: array{rows: list<list<string>>, widths: list<int>|null, kinds: list<string>|null}}|null
    *   The override, or NULL when it is invalid.
    */
   private static function parseOverride(string $text): ?array {
@@ -364,12 +372,12 @@ final class Layout {
   }
 
   /**
-   * Parses an arrangement: rows with optional column widths.
+   * Parses an arrangement: rows with optional column widths and kinds.
    *
    * @param string $text
    *   The arrangement text.
    *
-   * @return array{rows: list<list<string>>, widths: list<int>|null}|null
+   * @return array{rows: list<list<string>>, widths: list<int>|null, kinds: list<string>|null}|null
    *   The arrangement, or NULL when it is invalid.
    */
   private static function parseArrangement(string $text): ?array {
@@ -401,19 +409,22 @@ final class Layout {
     }
 
     $widths = NULL;
+    $kinds = [];
     if (isset($sections[1])) {
       $widths = [];
       foreach (preg_split('/\s+/', trim($sections[1])) ?: [] as $width) {
-        if (!preg_match('/^[0-9]{1,4}$/', $width) || (int) $width < 1) {
+        if (!preg_match('/^([0-9]{1,4})(?::(fit|small|medium|large))?$/', $width, $match) || (int) $match[1] < 1) {
           return NULL;
         }
-        $widths[] = (int) $width;
+        $widths[] = (int) $match[1];
+        $kinds[] = $match[2] ?? '';
       }
       if (count($widths) !== $columns) {
         return NULL;
       }
     }
-    return ['rows' => $rows, 'widths' => $widths];
+    // Kinds are only there when at least one column is not a share.
+    return ['rows' => $rows, 'widths' => $widths, 'kinds' => array_filter($kinds) === [] ? NULL : $kinds];
   }
 
   /**
@@ -457,7 +468,7 @@ final class Layout {
   /**
    * Serializes an arrangement in canonical spacing.
    *
-   * @param array{rows: list<list<string>>, widths: list<int>|null} $arrangement
+   * @param array{rows: list<list<string>>, widths: list<int>|null, kinds: list<string>|null} $arrangement
    *   The arrangement.
    *
    * @return string
@@ -466,7 +477,12 @@ final class Layout {
   private static function serializeArrangement(array $arrangement): string {
     $text = implode(' | ', array_map(static fn(array $row): string => implode(' ', $row), $arrangement['rows']));
     if ($arrangement['widths'] !== NULL) {
-      $text .= ' / ' . implode(' ', $arrangement['widths']);
+      $tokens = [];
+      foreach ($arrangement['widths'] as $i => $width) {
+        $kind = $arrangement['kinds'][$i] ?? '';
+        $tokens[] = $kind === '' ? (string) $width : $width . ':' . $kind;
+      }
+      $text .= ' / ' . implode(' ', $tokens);
     }
     return $text;
   }
@@ -474,7 +490,7 @@ final class Layout {
   /**
    * Builds the area and column declarations of an arrangement.
    *
-   * @param array{rows: list<list<string>>, widths: list<int>|null} $arrangement
+   * @param array{rows: list<list<string>>, widths: list<int>|null, kinds: list<string>|null} $arrangement
    *   The arrangement.
    *
    * @return string
@@ -486,7 +502,16 @@ final class Layout {
       $columns = 'repeat(' . count($arrangement['rows'][0]) . ',minmax(0,1fr))';
     }
     else {
-      $columns = implode(' ', array_map(static fn(int $width): string => 'minmax(0,' . $width . 'fr)', $arrangement['widths']));
+      $tracks = [];
+      foreach ($arrangement['widths'] as $i => $width) {
+        $kind = $arrangement['kinds'][$i] ?? '';
+        $tracks[] = match (TRUE) {
+          $kind === '' => 'minmax(0,' . $width . 'fr)',
+          $kind === 'fit' => 'auto',
+          default => 'min(100%,var(--canvas-tiles-column-' . $kind . ',' . self::COLUMN[$kind] . '))',
+        };
+      }
+      $columns = implode(' ', $tracks);
     }
     return 'grid-template-areas:' . $areas . ';grid-template-columns:' . $columns
       . ';--canvas-tiles-cols:' . count($arrangement['rows'][0]);
@@ -497,7 +522,7 @@ final class Layout {
    *
    * @param string $selector
    *   The scope selector, with the leading dot.
-   * @param array{rows: list<list<string>>, widths: list<int>|null} $arrangement
+   * @param array{rows: list<list<string>>, widths: list<int>|null, kinds: list<string>|null} $arrangement
    *   The arrangement.
    *
    * @return string

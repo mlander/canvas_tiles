@@ -382,6 +382,101 @@ test('operations carry column widths along', () => {
   assert.strictEqual(s(M.applyPreset(m, 't1 t2').model), 't1 t2');
 });
 
+test('column kinds parse, serialize and keep equal numbers', () => {
+  const m = p('t1 t2 t3 / 3:medium 6 3:fit');
+  assert.deepStrictEqual(m.cols, [3, 6, 3]);
+  assert.deepStrictEqual(m.kinds, ['medium', '', 'fit']);
+  assert.strictEqual(s(m), 't1 t2 t3 / 3:medium 6 3:fit');
+  // Equal numbers stay when a column has a kind.
+  const equal = p('t1 t2 / 6:small 6');
+  assert.deepStrictEqual(equal.cols, [6, 6]);
+  assert.strictEqual(s(equal), 't1 t2 / 6:small 6');
+  // Without a kind the model has none and reads as before.
+  assert.strictEqual(p('t1 t2 / 3 9').kinds, undefined);
+  assert.strictEqual(s(p('t1 t2 / 6 6')), 't1 t2');
+  for (const str of ['t1 t2 / 6:wide 6', 't1 t2 / 6: 6', 't1 t2 / :fit 6', 't1 t2 / 6:fit:fit 6', 't1 t2 / 0:fit 6']) {
+    assert.strictEqual(p(str), null, str);
+  }
+  const l = M.parseLayout('t1 t2 / 4:large 8 @small: t2 t1 / 6 6:fit');
+  assert.strictEqual(M.serializeLayout(l), 't1 t2 / 4:large 8 @small: t2 t1 / 6 6:fit');
+});
+
+test('kinds lists one entry per column', () => {
+  assert.deepStrictEqual(M.kinds(p('t1 t2 t3')), ['', '', '']);
+  assert.deepStrictEqual(M.kinds(p('t1 t2 t3 / 3:medium 6 3:fit')), ['medium', '', 'fit']);
+  assert.deepStrictEqual(M.COLUMN_KINDS, ['fit', 'small', 'medium', 'large']);
+});
+
+test('setColumnKind sets and clears the kind of a column', () => {
+  const equal = p('t1 t2 t3');
+  const first = M.setColumnKind(equal, 0, 'fit', 12);
+  assert.strictEqual(s(first), 't1 t2 t3 / 4:fit 4 4');
+  assert.strictEqual(s(equal), 't1 t2 t3');
+  const two = M.setColumnKind(first, 2, 'large', 12);
+  assert.strictEqual(s(two), 't1 t2 t3 / 4:fit 4 4:large');
+  assert.strictEqual(s(M.setColumnKind(two, 0, 'small', 12)), 't1 t2 t3 / 4:small 4 4:large');
+  // Back to a share: the last kind removes the kinds, equal numbers drop.
+  const back = M.setColumnKind(first, 0, '', 12);
+  assert.strictEqual(s(back), 't1 t2 t3');
+  assert.strictEqual(back.kinds, undefined);
+  assert.strictEqual(s(M.setColumnKind(two, 0, '', 12)), 't1 t2 t3 / 4 4 4:large');
+  // Unequal numbers stay when the kinds go.
+  assert.strictEqual(s(M.setColumnKind(p('t1 t2 / 3:fit 9'), 0, '', 12)), 't1 t2 / 3 9');
+  // Nothing changes, or the input is unknown.
+  assert.strictEqual(M.setColumnKind(first, 0, 'fit', 12), null);
+  assert.strictEqual(M.setColumnKind(equal, 1, '', 12), null);
+  assert.strictEqual(M.setColumnKind(equal, 3, 'fit', 12), null);
+  assert.strictEqual(M.setColumnKind(equal, -1, 'fit', 12), null);
+  assert.strictEqual(M.setColumnKind(equal, 0, 'wide', 12), null);
+  // Too few units to give each column a whole number.
+  assert.strictEqual(M.setColumnKind(equal, 0, 'fit', 2), null);
+});
+
+test('resizeColumn leaves columns that are not shares alone', () => {
+  const m = p('t1 t2 t3 / 3:fit 6 3');
+  assert.strictEqual(M.resizeColumn(m, 0, 1, 12), null);
+  assert.strictEqual(M.resizeColumn(p('t1 t2 t3 / 3 6 3:small'), 1, 1, 12), null);
+  assert.strictEqual(s(M.resizeColumn(m, 1, 1, 12)), 't1 t2 t3 / 3:fit 7 2');
+});
+
+test('operations carry column kinds along', () => {
+  const m = p('t1 t2 t3 / 3:medium 6 3:fit');
+  assert.strictEqual(s(M.merge(m, { r0: 0, c0: 1, r1: 0, c1: 2 }).model), 't1 t2 t2 / 3:medium 6 3:fit');
+  assert.strictEqual(s(M.addRow(m).model), 't1 t2 t3 | t4 t5 t6 / 3:medium 6 3:fit');
+  assert.strictEqual(s(M.swap(m, 1, 3).model), 't1 t2 t3 / 3:medium 6 3:fit');
+  const wide = p('t1 t1 t2 / 3:medium 6 3:fit');
+  assert.strictEqual(s(M.split(wide, 1).model), 't1 t2 t3 / 3:medium 6 3:fit');
+  // A new column is a share.
+  const added = M.addColumn(m).model;
+  assert.strictEqual(s(added), 't1 t2 t3 t4 / 3:medium 3 3:fit 3');
+  assert.deepStrictEqual(added.kinds, ['medium', '', 'fit', '']);
+  // Even when no column is wide enough to halve, the widths stay.
+  assert.strictEqual(s(M.addColumn(p('t1 t2 / 1:fit 1')).model), 't1 t2 t3 / 1:fit 1 1');
+  assert.strictEqual(s(M.removeColumn(m, 0).model), 't1 t2 / 9 3:fit');
+  assert.strictEqual(s(M.removeColumn(m, 1).model), 't1 t2 / 9:medium 3:fit');
+  assert.strictEqual(s(M.removeColumn(m, 2).model), 't1 t2 / 3:medium 9');
+  // Removing the only column with a kind drops the kinds.
+  assert.strictEqual(M.removeColumn(p('t1 t2 t3 / 4:fit 4 4'), 0).model.kinds, undefined);
+  assert.strictEqual(s(M.removeColumn(p('t1 t2 t3 / 4:fit 4 4'), 0).model), 't1 t2 / 8 4');
+  // A preset brings its own kinds.
+  assert.strictEqual(s(M.applyPreset(m, 't1 t2 / 4:fit 8').model), 't1 t2 / 4:fit 8');
+  assert.strictEqual(s(M.applyPreset(m, 't1 t2').model), 't1 t2');
+  assert.strictEqual(s(M.equalColumns(m)), 't1 t2 t3');
+  assert.strictEqual(s(M.canonical(p('t2 t1 / 6:fit 6'))), 't1 t2 / 6:fit 6');
+});
+
+test('follow drops the kind of a column that goes with its tile', () => {
+  const l = M.parseLayout('t1 t2 t3 / 3:fit 6 3:large @small: t2 t3 | t1 .');
+  const next = M.follow(l, [1, 3]);
+  assert.strictEqual(M.serializeLayout(next), 't1 t2 / 9:fit 3:large @small: . t2 | t1 .');
+  assert.deepStrictEqual(next.base.kinds, ['fit', 'large']);
+  const first = M.follow(M.parseLayout('t1 t2 t3 / 3:fit 6 3:large'), [2, 3]);
+  assert.strictEqual(M.serializeLayout(first), 't1 t2 / 9 3:large');
+  // A kind that stays keeps its column when the layout is seated again.
+  const seated = M.follow(M.parseLayout('t1 t2 / 3:fit 9'), [1, 2, null]);
+  assert.strictEqual(M.serializeLayout(seated), 't1 t2 | t3 t3 / 3:fit 9');
+});
+
 test('parseLayout reads overrides and drops unreadable ones', () => {
   const str = 't1 t1 t2 | t3 t4 t2 / 6 3 3 @medium: 2 @small: t2 | t1 | t3 | t4 @tiny: inherit';
   const l = M.parseLayout(str);

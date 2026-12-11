@@ -58,6 +58,9 @@ final class LayoutTest extends UnitTestCase {
       'inherit' => ['t1 t2 @small: inherit', 't1 t2 @small: inherit'],
       'extra whitespace' => ["  t1   t2|t3  t4  /  1  2 \n@small:   2 ", 't1 t2 | t3 t4 / 1 2 @small: 2'],
       'empty cell' => ['t1 . | t2 t3', 't1 . | t2 t3'],
+      'kinds' => ['t1 t2 t3 / 3:medium 6 3:fit', 't1 t2 t3 / 3:medium 6 3:fit'],
+      'kinds with equal widths' => ['t1 t2 /  6:small   6', 't1 t2 / 6:small 6'],
+      'kinds in an override' => ['t1 t2 @small: t2 t1 / 4:large 8', 't1 t2 @small: t2 t1 / 4:large 8'],
       'twelve columns' => ['t1 t2 t3 t4 t5 t6 t7 t8 t9 t10 t11 t12', 't1 t2 t3 t4 t5 t6 t7 t8 t9 t10 t11 t12'],
     ];
   }
@@ -89,7 +92,20 @@ final class LayoutTest extends UnitTestCase {
       'zero width' => ['t1 t2 / 0 1'],
       'bad cell' => ['t0 t1'],
       'two width sections' => ['t1 t2 / 1 1 / 1 1'],
+      'unknown kind' => ['t1 t2 / 6:wide 6'],
+      'empty kind' => ['t1 t2 / 6: 6'],
+      'kind without width' => ['t1 t2 / :fit 6'],
+      'zero width with kind' => ['t1 t2 / 0:fit 6'],
     ];
+  }
+
+  /**
+   * Tests that an override with an unknown kind is dropped.
+   */
+  public function testInvalidKindOverrideIsDropped(): void {
+    $layout = Layout::parse('t1 t2 @small: t2 t1 / 4:wide 8 @medium: 2');
+    $this->assertInstanceOf(Layout::class, $layout);
+    $this->assertSame('t1 t2 @medium: 2', $layout->normalized());
   }
 
   /**
@@ -157,6 +173,26 @@ final class LayoutTest extends UnitTestCase {
       . '.g>:nth-child(1){grid-area:t1}.g>:nth-child(2){grid-area:t2}'
       . '.g>:nth-child(3){grid-area:t3}.g>:nth-child(4){grid-area:t4}}';
     $this->assertSame($expected, $layout->toCss('g', $breakpoints));
+  }
+
+  /**
+   * Tests columns that fit their content or have a fixed width.
+   */
+  public function testCssColumnKinds(): void {
+    $layout = Layout::parse('t1 t2 t3 t4 / 3:medium 6 3:fit 2:large');
+    $this->assertInstanceOf(Layout::class, $layout);
+    $expected = '.g{grid-template-areas:"t1 t2 t3 t4";grid-template-columns:'
+      . 'min(100%,var(--canvas-tiles-column-medium,18rem)) minmax(0,6fr) auto min(100%,var(--canvas-tiles-column-large,24rem));'
+      . '--canvas-tiles-cols:4}'
+      . '.g>:nth-child(1){grid-area:t1}.g>:nth-child(2){grid-area:t2}'
+      . '.g>:nth-child(3){grid-area:t3}.g>:nth-child(4){grid-area:t4}';
+    $this->assertSame($expected, $layout->toCss('g', []));
+    $small = Layout::parse('t1 t2 / 6:small 6');
+    $this->assertInstanceOf(Layout::class, $small);
+    $this->assertStringContainsString(
+      'grid-template-columns:min(100%,var(--canvas-tiles-column-small,12rem)) minmax(0,6fr);',
+      $small->toCss('g', []),
+    );
   }
 
   /**

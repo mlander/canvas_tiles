@@ -28,6 +28,8 @@ props:
         units: 6
         columns: { max: 4 }
         rows: { max: 2 }
+        # This grid leaves two parts of the editor out.
+        editor: { swipe: false, column_widths: false }
         # This grid offers its own presets in place of the built-in ones.
         presets:
           - { label: 'Three', layout: 't1 t2 t3' }

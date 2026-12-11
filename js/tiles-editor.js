@@ -147,11 +147,13 @@
      * @return {Array<{prop: string, slot: string, units: number, tile: ?string,
      *   columns: {min: number, max: number}, rows: {min: number, max: ?number},
      *   column_width: {min: number},
-     *   presets: ?Array<{label: string, layout: string}>}>}
+     *   presets: ?Array<{label: string, layout: string}>,
+     *   editor: ?Object<string, boolean>}>}
      *   Per grid: its layout prop, the slot holding its tiles, the units its
      *   column widths snap to, the type of its tiles, how many columns and
      *   rows its default layout may have, how narrow a column may get, in
-     *   units, and the presets it offers in place of the built-in ones.
+     *   units, the presets it offers in place of the built-in ones, and the
+     *   parts of the editor it leaves out (those set to false).
      */
     function gridsOf(node) {
       const declared = (settings().grids || {})[typeOf(node)];
@@ -168,6 +170,7 @@
         rows: { min: 1, max: null },
         column_width: { min: 2 },
         presets: null,
+        editor: null,
       }];
     }
 
@@ -816,6 +819,9 @@
     const shownInPreview = new Map();
     // Whether the presets of a grid are on show, once someone chose.
     const presetsShown = new Map();
+    // The column whose width is on show per grid, kept while Canvas rebuilds
+    // the form.
+    const columnShown = new Map();
 
     /** The document of the page preview on show, or null. */
     function previewDocument() {
@@ -934,8 +940,11 @@
       const base = layout.base;
       const total = Model.tiles(base).reduce((max, t) => Math.max(max, t.n), 0);
 
+      // A grid can leave parts of this editor out.
+      const offers = (part) => !info.editor || info.editor[part] !== false;
+
       // The arrangement on show: the default one, or what a breakpoint does.
-      const points = breakpoints();
+      const points = offers('breakpoints') ? breakpoints() : [];
       const [tab, setTabState] = React.useState(() => tabs.get(name) || '');
       const point = points.find((p) => p.name === tab) || null;
       const stored = point ? layout.overrides[point.name] : null;
@@ -997,6 +1006,9 @@
       const [showPresets, setShowPresets] = React.useState(
         () => (presetsShown.has(name) ? presetsShown.get(name) : kids.indexOf('1') === -1)
       );
+
+      // The column whose kind of width can be changed below the diagram.
+      const [columnPick, setColumnPick] = React.useState(() => columnShown.get(name) || 0);
 
       // Saving the layout as a preset, or deleting one: the step it is at.
       const [presetStep, setPresetStep] = React.useState(null);
@@ -1358,11 +1370,11 @@
 
       const single = picked.length === 1 && selected.length === 1 ? picked[0] : null;
       const merged = rect ? Model.merge(model, rect) : null;
-      const canMerge = !!merged && selected.length >= 2;
-      const canSplit = !!single && Model.canSplit(model, single.n);
+      const canMerge = offers('merge') && !!merged && selected.length >= 2;
+      const canSplit = offers('merge') && !!single && Model.canSplit(model, single.n);
       // Two selected tiles swap at once; one waits for the next tile picked.
       const swapPair = picked.length === 2 && selected.length === 2;
-      const canSwap = swapPair || (!!single && tiles.length > 1);
+      const canSwap = offers('swap') && (swapPair || (!!single && tiles.length > 1));
       const onSwap = () => {
         if (swapPair) {
           commit(Model.swap(model, picked[0].n, picked[1].n), rect);
@@ -1404,7 +1416,7 @@
 
       // Saved presets hold a whole layout: the default arrangement and what
       // the breakpoints do. Only those within the limits of this grid show.
-      const canSave = !!settings().canSavePresets;
+      const canSave = !!settings().canSavePresets && offers('save_presets');
       const savedHere = saved().map((preset) => asPreset(preset.id, preset.label, preset.layout)).filter(fitting);
       const currentLayout = Model.serializeLayout(layout);
       const setsBreakpoints = (preset) => Object.keys(preset.parsed.overrides).length > 0;
@@ -1474,7 +1486,38 @@
       }, label);
 
       // Presets start a layout, so they belong to layouts that can change.
-      const hasPresets = editable && (presets.length > 0 || savedHere.length > 0 || (canSave && !point));
+      const hasPresets = editable && offers('presets')
+        && (presets.length > 0 || savedHere.length > 0 || (canSave && !point));
+      // A column is a share of the width, as wide as its content, or fixed.
+      const columnKinds = Model.kinds(shown);
+      const kindWords = { fit: 'content', small: 'narrow', medium: 'medium', large: 'wide' };
+      const column = Math.min(columnPick, colCount - 1);
+      const columnControls = editable && colCount > 1 && (offers('column_widths') || columnKinds.some(Boolean))
+        && h('div', { className: 'canvas-tiles-editor__controls' },
+        h('span', null, 'Column'),
+        h('select', {
+          className: 'canvas-tiles-editor__select',
+          'aria-label': 'Column',
+          value: String(column),
+          onChange: (e) => {
+            columnShown.set(name, Number(e.target.value));
+            setColumnPick(Number(e.target.value));
+          },
+        }, range(colCount).map((i) => h('option', { key: i, value: String(i) }, String(i + 1)))),
+        h('span', null, 'is'),
+        h('select', {
+          className: 'canvas-tiles-editor__select',
+          'aria-label': 'Width of column ' + (column + 1),
+          value: columnKinds[column] || '',
+          onChange: (e) => setModel(Model.setColumnKind(model, column, e.target.value, units)),
+        },
+          h('option', { value: '' }, 'a share of the width'),
+          h('option', { value: 'fit' }, 'as wide as its content'),
+          h('option', { value: 'small' }, 'fixed, narrow'),
+          h('option', { value: 'medium' }, 'fixed, medium'),
+          h('option', { value: 'large' }, 'fixed, wide')
+        )
+      );
       const notes = [];
       const note = (key) => function () {
         notes.push(h.apply(null, ['p', { key, className: 'canvas-tiles-editor__note' }].concat(Array.from(arguments))));
@@ -1485,7 +1528,7 @@
 
       if (editable && shown.cols) {
         note('widths')(
-          'Column widths: ' + shares.join(' · ') + '. ',
+          'Column widths: ' + shares.map((w, i) => kindWords[columnKinds[i]] || w).join(' · ') + '. ',
           shares.some((w) => w < least) && 'A column is meant to be at least ' + least + ' wide. ',
           !drag && link('Make equal', () => setModel(Model.equalColumns(model)))
         );
@@ -1554,12 +1597,19 @@
           actions.push(button('Tile settings', openTile, 'Open the settings of this tile'));
         }
         if (!selected.length) {
-          hint = cells.length > 1
-            ? 'Select a tile to change it. Drag across tiles to merge them.'
-            : 'Add a row or a column to get more tiles.';
+          if (cells.length <= 1) {
+            hint = 'Add a row or a column to get more tiles.';
+          }
+          else {
+            hint = offers('merge')
+              ? 'Select a tile to change it. Drag across tiles to merge them.'
+              : 'Select a tile to change it.';
+          }
         }
         else if (!actions.length) {
-          hint = picked.length ? 'Nothing to change on this tile.' : 'Drag across cells to merge them into a tile.';
+          hint = picked.length || !offers('merge')
+            ? 'Nothing to change here.'
+            : 'Drag across cells to merge them into a tile.';
         }
       }
 
@@ -1625,7 +1675,7 @@
           onClick: () => inColumns(override.columns + 1, override.reversed),
         }, '+'),
         // The last tile first: for a picture that should come before its text.
-        h('button', {
+        (offers('reversed') || override.reversed) && h('button', {
           type: 'button',
           role: 'switch',
           'aria-checked': override.reversed ? 'true' : 'false',
@@ -1652,16 +1702,16 @@
         menu(sentence, override.kind, [
           ['inherit', flowing ? 'the default: as many columns as fit' : 'the default layout'],
           ['columns', 'tiles in columns'],
-          ['auto', 'as many columns as fit'],
-          ['swipe', 'one row to swipe through'],
-          ['custom', 'a layout of its own'],
-        ], setMode),
+          ['auto', 'as many columns as fit', 'fit'],
+          ['swipe', 'one row to swipe through', 'swipe'],
+          ['custom', 'a layout of its own', 'own_layout'],
+        ].filter((option) => !option[2] || offers(option[2]) || option[0] === override.kind), setMode),
         override.kind === 'columns' && h('div', { className: 'canvas-tiles-editor__controls' }, stepper),
         override.kind === 'auto' && fitControls(override.size, (size) => setOverride({ kind: 'auto', size }, null)),
         override.kind === 'auto' && h('p', { className: 'canvas-tiles-editor__note' }, flowNote),
         override.kind === 'swipe' && h('p', { className: 'canvas-tiles-editor__note' },
           'The tiles sit side by side and scroll sideways. One tile and the start of the next are in view.')
-      ) : h('div', { className: 'canvas-tiles-editor__when' },
+      ) : (offers('fit') || flowing) && h('div', { className: 'canvas-tiles-editor__when' },
         menu('How the tiles are laid out', flowing ? 'auto' : 'grid', [
           ['grid', 'Tiles arranged in a grid'],
           ['auto', 'Tiles in as many columns as fit'],
@@ -1735,7 +1785,8 @@
             onDoubleClick: () => { if (!swapFrom) { open(t); } },
           }, t.n ? h('span', { className: 'canvas-tiles-editor__number' }, String(t.n)) : null);
         }),
-        editable && borders.map((left, i) => h('div', {
+        // Only the border between two shares of the width can be dragged.
+        editable && offers('resize') && borders.map((left, i) => !columnKinds[i] && !columnKinds[i + 1] && h('div', {
           key: 'resize' + i,
           className: 'canvas-tiles-editor__resize' + (drag && drag.index === i ? ' is-active' : ''),
           role: 'separator',
@@ -1849,6 +1900,7 @@
             onClick: () => commit(addRow, null),
           }, '+')
         ),
+        pictured && columnControls,
         !(flowing && !point) && h('p', { className: 'canvas-tiles-editor__count' },
           plural(total, 'tile'),
           withContent > 0 && h('span', { className: 'canvas-tiles-editor__legend' },
