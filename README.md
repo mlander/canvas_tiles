@@ -34,7 +34,7 @@ across a row, or stretched to fill the tile).
 | Component | Purpose |
 |---|---|
 | `canvas_tiles:tiles` | The grid. One layout prop, one slot. |
-| `canvas_tiles:tile` | A plain tile. One slot, a switch to stay in view while the page scrolls, and a content position: the same as the grid, or one of its own. |
+| `canvas_tiles:tile` | A plain tile. One slot, a switch to stay in view while the page scrolls, a content position (the same as the grid, or one of its own) and a gap between its items. |
 
 Every setting of both components has a value: Canvas fills them in for a new
 grid or tile, and for one placed before a setting existed. A template that
@@ -88,6 +88,8 @@ The content position on the grid is the default for all its tiles. The plain
 Tile has the same setting to replace it for one tile. A tile of your own can
 offer that too: give the tile one of the classes `canvas-tile--align-top`,
 `-center`, `-bottom`, `-last-bottom` or `-stretch` from a prop of its own.
+The classes `canvas-tile--gap-small`, `-medium` and `-large` put space between
+the items of a tile, in the steps of the gap of the grid.
 
 ## A grid of your own
 

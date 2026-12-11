@@ -81,6 +81,13 @@
   min-width: 0;
 }
 
+/* The space between the items of one tile, in the same three steps as the
+   gap of the grid. Outside a grid the steps have no value, so each has one
+   of its own here. */
+.canvas-tile--gap-small > .canvas-tile__content { gap: var(--canvas-tiles-step-small, 0.5rem); }
+.canvas-tile--gap-medium > .canvas-tile__content { gap: var(--canvas-tiles-step-medium, 1.5rem); }
+.canvas-tile--gap-large > .canvas-tile__content { gap: var(--canvas-tiles-step-large, 3rem); }
+
 /* A position of its own on a tile, in place of the one the grid sets. A grid
    inside the tile sets the value again for its own tiles. */
 .canvas-tile--align-top,

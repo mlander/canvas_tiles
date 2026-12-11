@@ -7,6 +7,7 @@ props:
   type: object
   required:
     - align
+    - gap
   properties:
     sticky:
       type: boolean
@@ -34,6 +35,22 @@ props:
         stretch: Stretched to fill the tile
       examples:
         - inherit
+    gap:
+      type: string
+      title: Gap between items
+      description: 'The space between the components in this tile.'
+      enum:
+        - none
+        - small
+        - medium
+        - large
+      meta:enum:
+        none: None
+        small: Small
+        medium: Medium
+        large: Large
+      examples:
+        - none
 slots:
   content:
     title: Content
