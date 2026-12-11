@@ -811,8 +811,8 @@
     const shownInPreview = new Map();
     // Whether the presets of a grid are on show, once someone chose.
     const presetsShown = new Map();
-    // The column whose width is on show per grid, kept while Canvas rebuilds
-    // the form.
+    // Whether the width of each column is on show per grid, once someone
+    // chose; kept while Canvas rebuilds the form.
     const columnShown = new Map();
 
     /** The document of the page preview on show, or null. */
@@ -1010,8 +1010,13 @@
         () => (presetsShown.has(name) ? presetsShown.get(name) : kids.indexOf('1') === -1)
       );
 
-      // The column whose kind of width can be changed below the diagram.
-      const [columnPick, setColumnPick] = React.useState(() => columnShown.get(name) || 0);
+      // The width of each column is one line per column, folded away until a
+      // column is something else than a share of the width.
+      const [showWidths, setShowWidths] = React.useState(
+        () => (columnShown.has(name) ? columnShown.get(name) : Model.kinds(model).some(Boolean))
+      );
+      // The column a line below the diagram is about, to show it in the diagram.
+      const [lit, setLit] = React.useState(null);
 
       // Saving the layout as a preset, or deleting one: the step it is at.
       const [presetStep, setPresetStep] = React.useState(null);
@@ -1524,32 +1529,55 @@
       // A column is a share of the width, as wide as its content, or fixed.
       const columnKinds = Model.kinds(shown);
       const kindWords = { fit: 'content', small: 'narrow', medium: 'medium', large: 'wide' };
-      const kindLabels = { fit: 'as wide as its content' };
-      ['small', 'medium', 'large'].forEach((size) => { kindLabels[size] = 'fixed, ' + kindWords[size]; });
-      const column = Math.min(columnPick, colCount - 1);
-      const columnControls = editable && colCount > 1 && (offers('column_widths') || columnKinds.some(Boolean))
-        && h('div', { className: 'canvas-tiles-editor__controls' },
-        h('span', null, 'Column'),
-        h('select', {
-          className: 'canvas-tiles-editor__select',
-          'aria-label': 'Column',
-          value: String(column),
-          onChange: (e) => {
-            columnShown.set(name, Number(e.target.value));
-            setColumnPick(Number(e.target.value));
+      const kindLabels = { fit: 'As wide as its content' };
+      ['small', 'medium', 'large'].forEach((size) => { kindLabels[size] = 'Fixed: ' + kindWords[size]; });
+      const canSetWidths = editable && colCount > 1 && (offers('column_widths') || columnKinds.some(Boolean));
+      const unequal = !!shown.cols || columnKinds.some(Boolean);
+      const toggleWidths = () => {
+        columnShown.set(name, !showWidths);
+        setShowWidths(!showWidths);
+      };
+      const light = (i) => ({
+        onPointerEnter: () => setLit(i),
+        onPointerLeave: () => setLit(null),
+        onFocus: () => setLit(i),
+        onBlur: () => setLit(null),
+      });
+      // One line per column says what its width is; the numbers next to the
+      // heading are the shares, which change by dragging a border.
+      const widthControls = editable && colCount > 1 && (canSetWidths || unequal)
+        && h('div', { className: 'canvas-tiles-editor__widths' },
+        h('div', { className: 'canvas-tiles-editor__widths-head' },
+          canSetWidths
+            ? h('button', {
+              type: 'button',
+              className: 'canvas-tiles-editor__toggle',
+              'aria-expanded': showWidths ? 'true' : 'false',
+              onClick: toggleWidths,
+            }, 'Column widths')
+            : h('span', null, 'Column widths'),
+          unequal && h('span', { className: 'canvas-tiles-editor__widths-summary' },
+            shares.map((w, i) => kindWords[columnKinds[i]] || w).join(' \u00b7 ')),
+          unequal && !drag && h('button', {
+            type: 'button', className: 'canvas-tiles-editor__link', onClick: () => setModel(Model.equalColumns(model)),
+          }, 'Make equal')
+        ),
+        canSetWidths && showWidths && range(colCount).map((i) => h('label', Object.assign({
+          key: i, className: 'canvas-tiles-editor__width',
+        }, light(i)),
+          h('span', null, 'Column ' + (i + 1)),
+          h('select', {
+            className: 'canvas-tiles-editor__select',
+            value: columnKinds[i] || '',
+            onChange: (e) => setModel(Model.setColumnKind(model, i, e.target.value, units)),
           },
-        }, range(colCount).map((i) => h('option', { key: i, value: String(i) }, String(i + 1)))),
-        h('span', null, 'is'),
-        h('select', {
-          className: 'canvas-tiles-editor__select',
-          'aria-label': 'Width of column ' + (column + 1),
-          value: columnKinds[column] || '',
-          onChange: (e) => setModel(Model.setColumnKind(model, column, e.target.value, units)),
-        },
-          [h('option', { key: 'share', value: '' }, 'a share of the width')].concat(
-            Model.COLUMN_KINDS.map((kind) => h('option', { key: kind, value: kind }, kindLabels[kind]))
+            [h('option', { key: 'share', value: '' }, 'Shares the width')].concat(
+              Model.COLUMN_KINDS.map((kind) => h('option', { key: kind, value: kind }, kindLabels[kind]))
+            )
           )
-        )
+        )),
+        canSetWidths && showWidths && offers('resize') && h('p', { className: 'canvas-tiles-editor__note' },
+          'Columns that share the width split what the others leave. Drag the border between two of them in the diagram to change the split.')
       );
       const notes = [];
       const note = (key) => function () {
@@ -1559,12 +1587,8 @@
         type: 'button', className: 'canvas-tiles-editor__link', onClick,
       }, label);
 
-      if (editable && shown.cols) {
-        note('widths')(
-          'Column widths: ' + shares.map((w, i) => kindWords[columnKinds[i]] || w).join(' · ') + '. ',
-          shares.some((w) => w < least) && 'A column is meant to be at least ' + least + ' wide. ',
-          !drag && link('Make equal', () => setModel(Model.equalColumns(model)))
-        );
+      if (editable && shown.cols && shares.some((w) => w < least)) {
+        note('widths')('A column is meant to be at least ' + least + ' wide.');
       }
       if (missing) {
         note('missing')(
@@ -1801,6 +1825,9 @@
           if (t.n && t.n === pointed) {
             state += ' is-pointed';
           }
+          if (lit !== null && inLine(t, { kind: 'column', index: lit })) {
+            state += ' is-lit';
+          }
           const label = t.n ? 'Tile ' + t.n + (kids[t.n - 1] === '1' ? ', has content' : '') : 'Empty cell';
           return h('button', {
             key: cellKey(t),
@@ -1948,7 +1975,7 @@
           // Always there, so a screen reader announces the hint when it changes.
           h('p', { className: 'canvas-tiles-editor__hint', 'aria-live': 'polite' }, hint || null)
         ),
-        pictured && columnControls,
+        pictured && widthControls,
         notes,
         !(flowing && !point) && h('p', { className: 'canvas-tiles-editor__count' },
           plural(total, 'tile'),
