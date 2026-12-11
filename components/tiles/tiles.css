@@ -64,23 +64,54 @@
   --canvas-tiles-row: minmax(calc(var(--canvas-tiles-col-width) / var(--canvas-tiles-ratio)), auto);
 }
 
-/* Where content sits in a tile that is taller than its content. A tile
-   follows by laying out its content with this value, as the Tile of this
-   module does. */
+/* Where content sits in a tile that is taller than its content.
+
+   A tile is a flex column that places its content with --canvas-tiles-align.
+   The content sits in an element with the class canvas-tile__content, which
+   is only as tall as what it holds. That keeps a component that asks for the
+   full height of what is around it (height: 100%, flex: 1) at its own height,
+   unless the position says it should fill the tile. The Tile of this module
+   is built this way; a tile of a theme can be. */
 .canvas-tiles--align-center { --canvas-tiles-align: center; }
 .canvas-tiles--align-bottom { --canvas-tiles-align: flex-end; }
+
+.canvas-tile__content {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/* A position of its own on a tile, in place of the one the grid sets. A grid
+   inside the tile sets the value again for its own tiles. */
+.canvas-tile--align-top,
+.canvas-tile--align-last-bottom,
+.canvas-tile--align-stretch {
+  --canvas-tiles-align: flex-start;
+}
+
+.canvas-tile--align-center { --canvas-tiles-align: center; }
+.canvas-tile--align-bottom { --canvas-tiles-align: flex-end; }
+
+/* Two positions need the content to be as tall as the tile. On the grid they
+   leave a tile with a position of its own alone. */
+.canvas-tiles--align-last-bottom > :not([class*="canvas-tile--align-"]) > .canvas-tile__content,
+.canvas-tiles--align-stretch > :not([class*="canvas-tile--align-"]) > .canvas-tile__content,
+.canvas-tile--align-last-bottom > .canvas-tile__content,
+.canvas-tile--align-stretch > .canvas-tile__content {
+  flex-grow: 1;
+}
+
 /* Top, with the last item at the bottom: a button or link at the end of each
-   tile lines up across a row. It takes the free space of a tile that stacks
-   its content as a flex column, and does nothing in a tile with one item. A
-   tile with a position of its own is left alone. */
-.canvas-tiles--align-last-bottom > :not([class*="canvas-tile--align-"]) > :last-child:not(:first-child) {
+   tile lines up across a row. It does nothing in a tile with one item. */
+.canvas-tiles--align-last-bottom > :not([class*="canvas-tile--align-"]) > .canvas-tile__content > :last-child:not(:first-child),
+.canvas-tile--align-last-bottom > .canvas-tile__content > :last-child:not(:first-child) {
   margin-block-start: auto;
 }
 
-/* Stretched to fill the tile: the items of each tile share the height it has
-   left. Like the rule above it needs a tile that stacks its content as a flex
-   column, and it leaves a tile with a position of its own alone. */
-.canvas-tiles--align-stretch > :not([class*="canvas-tile--align-"]) > * {
+/* Stretched to fill the tile: the items share the height the tile has left. */
+.canvas-tiles--align-stretch > :not([class*="canvas-tile--align-"]) > .canvas-tile__content > *,
+.canvas-tile--align-stretch > .canvas-tile__content > * {
   flex-grow: 1;
 }
+
 .canvas-tiles > * { min-width: 0; }

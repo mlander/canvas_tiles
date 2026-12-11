@@ -5,6 +5,8 @@ group: Layout
 description: 'One tile of a Tiles grid. Holds any components.'
 props:
   type: object
+  required:
+    - align
   properties:
     sticky:
       type: boolean
@@ -15,19 +17,23 @@ props:
     align:
       type: string
       title: Content position
-      description: 'Where the content sits when the tile is taller than its content. Leave empty to use the position set on the grid.'
+      description: 'Where the content sits when the tile is taller than its content.'
       enum:
+        - inherit
         - top
         - center
         - bottom
         - last-bottom
         - stretch
       meta:enum:
+        inherit: Same as the grid
         top: Top
         center: Middle
         bottom: Bottom
         last-bottom: Top, with the last item at the bottom
         stretch: Stretched to fill the tile
+      examples:
+        - inherit
 slots:
   content:
     title: Content

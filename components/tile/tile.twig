@@ -1,3 +1,6 @@
-<div{{ attributes.addClass('canvas-tile', sticky ? 'canvas-tile--sticky', align ? 'canvas-tile--align-' ~ align) }}>
-  {% block content %}{% endblock %}
+{# The inner element is only as tall as the content: see tiles.css. #}
+<div{{ attributes.addClass('canvas-tile', sticky ? 'canvas-tile--sticky', align and align != 'inherit' ? 'canvas-tile--align-' ~ align) }}>
+  <div class="canvas-tile__content">
+    {% block content %}{% endblock %}
+  </div>
 </div>

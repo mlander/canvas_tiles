@@ -34,7 +34,11 @@ across a row, or stretched to fill the tile).
 | Component | Purpose |
 |---|---|
 | `canvas_tiles:tiles` | The grid. One layout prop, one slot. |
-| `canvas_tiles:tile` | A plain tile. One slot, a switch to stay in view while the page scrolls, and a content position of its own that replaces the one of the grid. |
+| `canvas_tiles:tile` | A plain tile. One slot, a switch to stay in view while the page scrolls, and a content position: the same as the grid, or one of its own. |
+
+Every setting of both components has a value: Canvas fills them in for a new
+grid or tile, and for one placed before a setting existed. A template that
+embeds them directly passes all of them.
 
 The `canvas_tiles_example` submodule shows a tile with settings of its own
 (`panel`), a grid with a heading and its own settings (`section`) and a
@@ -54,8 +58,9 @@ thirdPartySettings:
     default: true
 ```
 
-To follow the content position of the grid, lay out the content of the tile
-with the value the grid sets:
+To follow the content position of the grid, lay out the tile with the value
+the grid sets, and put the slot in an element with the class
+`canvas-tile__content`:
 
 ```css
 .my-tile {
@@ -65,15 +70,24 @@ with the value the grid sets:
 }
 ```
 
-A tile laid out this way also follows "Top, with the last item at the bottom":
-the grid gives the last element inside each tile `margin-block-start: auto`.
-The element must be a direct child of the tile.
+```twig
+<div{{ attributes.addClass('my-tile') }}>
+  <div class="canvas-tile__content">
+    {% block content %}{% endblock %}
+  </div>
+</div>
+```
+
+The inner element is only as tall as the content. Without it a component that
+asks for the full height of what is around it (`height: 100%`, `flex: 1`, as
+many cards do) fills the tile at every position. With it such a component
+keeps its own height, and fills the tile only where the position is
+"Stretched to fill the tile".
 
 The content position on the grid is the default for all its tiles. The plain
 Tile has the same setting to replace it for one tile. A tile of your own can
-offer that too: set `justify-content` from a prop of its own, and give the tile
-a class that contains `canvas-tile--align-`, which keeps the rule of the grid
-for the last item away from it.
+offer that too: give the tile one of the classes `canvas-tile--align-top`,
+`-center`, `-bottom`, `-last-bottom` or `-stretch` from a prop of its own.
 
 ## A grid of your own
 

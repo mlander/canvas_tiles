@@ -1,3 +1,7 @@
 <div{{ attributes.addClass('tiles-panel', 'tiles-panel--background-' ~ (background|default('light')), 'tiles-panel--padding-' ~ (padding|default('medium'))) }}>
-  {% block content %}{% endblock %}
+  {# Only as tall as the content, so the position of the grid decides
+     whether a component fills the tile. #}
+  <div class="canvas-tile__content">
+    {% block content %}{% endblock %}
+  </div>
 </div>

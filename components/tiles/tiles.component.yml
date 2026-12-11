@@ -7,6 +7,10 @@ props:
   type: object
   required:
     - areas
+    - gap
+    - row_gap
+    - row_height
+    - align
   properties:
     areas:
       type: string
@@ -32,17 +36,21 @@ props:
     row_gap:
       type: string
       title: Row gap
-      description: 'The space between rows. Leave empty to use the gap.'
+      description: 'The space between rows.'
       enum:
+        - inherit
         - none
         - small
         - medium
         - large
       meta:enum:
+        inherit: Same as the gap
         none: None
         small: Small
         medium: Medium
         large: Large
+      examples:
+        - inherit
     row_height:
       type: string
       title: Tile shape
