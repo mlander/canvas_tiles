@@ -18,7 +18,7 @@ props:
     align:
       type: string
       title: Content position
-      description: 'Where the content sits when the tile is taller than its content.'
+      description: 'Where the content sits when the tile is taller than its content. "Same as the grid" follows the Content position setting of the grid.'
       enum:
         - inherit
         - top
@@ -38,7 +38,7 @@ props:
     gap:
       type: string
       title: Gap between items
-      description: 'The space between the components in this tile.'
+      description: 'The space between the components in this tile. "Same as the grid" follows the "Gap between items in a tile" setting of the grid, which starts at None.'
       enum:
         - inherit
         - none
