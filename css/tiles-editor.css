@@ -87,64 +87,60 @@
   background: var(--accent-9, #3e63dd);
 }
 
-/* Presets saved on this site: a picture, the name and a way to delete. */
-.canvas-tiles-editor__saved {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1, 4px);
-  margin: 0;
-  padding: 0;
-  list-style: none;
+/* A preset saved on this site looks like the others. A dot in its corner
+   marks it. For someone who may delete presets the dot becomes a button on
+   the pointer or the keyboard focus; a screen without a pointer to hover
+   with always shows the button. */
+.canvas-tiles-editor__preset-saved {
+  position: relative;
+  display: inline-flex;
 }
 
-.canvas-tiles-editor__saved-item {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2, 8px);
-}
-
-.canvas-tiles-editor__saved-item .canvas-tiles-editor__preset {
-  flex: none;
-}
-
-.canvas-tiles-editor__saved-name {
-  flex: 1;
-  min-width: 0;
-  padding: var(--space-1, 4px) 0;
-  overflow: hidden;
-  font-size: var(--font-size-1, 12px);
-  color: var(--gray-12, #202020);
-  text-align: left;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  background: none;
-  border: 0;
-  cursor: pointer;
-}
-
-.canvas-tiles-editor__saved-name[aria-pressed="true"] {
-  font-weight: 500;
-  color: var(--accent-11, #3a5bc7);
-}
-
-.canvas-tiles-editor__saved-delete {
-  flex: none;
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  font-size: var(--font-size-3, 16px);
-  line-height: 1;
-  color: var(--gray-11, #666);
-  background: none;
-  border: 0;
+.canvas-tiles-editor__preset-saved::after {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  width: 7px;
+  height: 7px;
+  content: "";
+  background: var(--accent-9, #3e63dd);
+  border: 1px solid var(--color-panel-solid, #fff);
   border-radius: 50%;
+  pointer-events: none;
+}
+
+.canvas-tiles-editor__preset-delete {
+  position: absolute;
+  top: -7px;
+  right: -7px;
+  z-index: 1;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  font-size: var(--font-size-1, 12px);
+  line-height: 14px;
+  color: #fff;
+  background: var(--gray-11, #666);
+  border: 1px solid var(--color-panel-solid, #fff);
+  border-radius: 50%;
+  opacity: 0;
   cursor: pointer;
 }
 
-.canvas-tiles-editor__saved-delete:hover,
-.canvas-tiles-editor__saved-delete:focus-visible {
-  color: #fff;
+.canvas-tiles-editor__preset-saved:hover .canvas-tiles-editor__preset-delete,
+.canvas-tiles-editor__preset-delete:focus-visible {
+  opacity: 1;
+}
+
+.canvas-tiles-editor__preset-delete:hover,
+.canvas-tiles-editor__preset-delete:focus-visible {
   background: var(--red-9, #e5484d);
+}
+
+@media (hover: none) {
+  .canvas-tiles-editor__preset-delete {
+    opacity: 1;
+  }
 }
 
 .canvas-tiles-editor__save-preset {

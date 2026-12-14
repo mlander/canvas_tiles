@@ -694,17 +694,14 @@
       return (a + 1) + ' / ' + (b + 2);
     }
 
-    function Preset({ preset, pressed, onPick, picture }) {
+    function Preset({ preset, pressed, onPick, saved }) {
       const model = Model.parse(preset.areas);
-      // Next to a button with the name of the preset the picture is only a
-      // picture: one stop for the keyboard and one name for a screen reader.
       return h('button', {
         type: 'button',
-        className: 'canvas-tiles-editor__preset',
-        'aria-label': picture ? undefined : preset.label,
-        'aria-hidden': picture ? 'true' : undefined,
-        tabIndex: picture ? -1 : undefined,
-        'aria-pressed': picture ? undefined : pressed,
+        className: 'canvas-tiles-editor__preset' + (saved ? ' is-saved' : ''),
+        // A preset saved on the site looks like the others; its name says so.
+        'aria-label': saved ? preset.label + ', saved preset' : preset.label,
+        'aria-pressed': pressed,
         title: preset.label,
         onClick: () => onPick(preset.areas),
         style: {
@@ -1995,7 +1992,7 @@
           'aria-expanded': showPresets ? 'true' : 'false',
           onClick: togglePresets,
         }, 'Presets'),
-        hasPresets && showPresets && presets.length > 0 && h('div', {
+        hasPresets && showPresets && presets.length + savedHere.length > 0 && h('div', {
           className: 'canvas-tiles-editor__presets', role: 'group', 'aria-label': 'Layout presets',
         },
           presets.map((p) => h(Preset, {
@@ -2003,24 +2000,16 @@
             preset: p,
             pressed: isCurrent(p),
             onPick: () => applyPreset(p),
-          }))
-        ),
-        hasPresets && showPresets && savedHere.length > 0 && h('ul', {
-          className: 'canvas-tiles-editor__saved', 'aria-label': 'Saved presets',
-        },
-          savedHere.map((p) => h('li', { key: p.id, className: 'canvas-tiles-editor__saved-item' },
-            h(Preset, { preset: p, pressed: isCurrent(p), onPick: () => applyPreset(p), picture: true }),
-            h('button', {
-              type: 'button',
-              className: 'canvas-tiles-editor__saved-name',
-              'aria-pressed': isCurrent(p) ? 'true' : 'false',
-              onClick: () => applyPreset(p),
-            }, p.label),
+          })),
+          // Presets saved on the site follow in the same row. A dot in the
+          // corner marks them; it turns into the way to delete one.
+          savedHere.map((p) => h('span', { key: 'saved-' + p.id, className: 'canvas-tiles-editor__preset-saved' },
+            h(Preset, { preset: p, pressed: isCurrent(p), onPick: () => applyPreset(p), saved: true }),
             canSave && h('button', {
               type: 'button',
-              className: 'canvas-tiles-editor__saved-delete',
+              className: 'canvas-tiles-editor__preset-delete',
               'aria-label': 'Delete preset ' + p.label,
-              title: 'Delete preset',
+              title: 'Delete preset "' + p.label + '"',
               onClick: () => { closePresetStep(); setPresetStep({ kind: 'delete', id: p.id, label: p.label }); },
             }, '×')
           ))
