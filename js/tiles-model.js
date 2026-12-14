@@ -925,6 +925,55 @@
     return seen.some((n, i) => i > 0 && n < seen[i - 1]);
   }
 
+  /**
+   * Says in plain words when a breakpoint applies.
+   *
+   * Widths are said in whole pixels: a theme often writes 959.98px to stop
+   * just short of 960px, and rem or em where an editor thinks in pixels (one
+   * of either is counted as 16 pixels).
+   *
+   * @param {{mediaQuery: string, measure: string}} point
+   *   A breakpoint. A condition on a width is measured on the grid itself.
+   *
+   * @return {string}
+   *   A clause such as "When the grid is narrower than 960px".
+   */
+  function describeBreakpoint(point) {
+    const query = String(point.mediaQuery || '').replace(/^(only\s+)?(all|screen)\s+and\s+/i, '').trim();
+    if (point.measure !== 'grid') {
+      return 'When the window matches ' + query + '';
+    }
+    const find = (side) => {
+      const match = new RegExp('\\(\\s*' + side + '-width\\s*:\\s*([^)]+?)\\s*\\)', 'i').exec(query);
+      return match ? match[1] : null;
+    };
+    const pixels = (length) => {
+      const match = /^([0-9]*\.?[0-9]+)(px|rem|em)$/i.exec(length);
+      return match ? parseFloat(match[1]) * (match[2].toLowerCase() === 'px' ? 1 : 16) : null;
+    };
+    const whole = (length) => {
+      const px = pixels(length);
+      return px === null || Math.abs(px - Math.round(px)) < 0.001;
+    };
+    const say = (length, round) => (pixels(length) === null ? length : round(pixels(length)) + 'px');
+    const max = find('max');
+    const min = find('min');
+    if (min && max) {
+      return 'When the grid is between ' + say(min, Math.round) + ' and ' + say(max, Math.round) + ' wide';
+    }
+    if (max) {
+      return whole(max)
+        ? 'When the grid is ' + say(max, Math.round) + ' wide or narrower'
+        : 'When the grid is narrower than ' + say(max, Math.ceil) + '';
+    }
+    if (min) {
+      return whole(min)
+        ? 'When the grid is ' + say(min, Math.round) + ' wide or wider'
+        : 'When the grid is wider than ' + say(min, Math.floor) + '';
+    }
+    return 'When the grid matches ' + query + '';
+  }
+
   return {
     MAX_COLUMNS, MAX_LENGTH, ALWAYS, DEFAULT, PRESETS,
     parse, serialize, parseLayout, serializeLayout, isValid, tiles, count,
@@ -934,5 +983,6 @@
     shares, resizeColumn, equalColumns, kinds, setColumnKind, COLUMN_KINDS: KINDS,
     rowHeights, setRowHeight, setRowHeights, EQUAL, CONTENT, ROW_SHAPES,
     applyBase, remap, place, unplaced, flow, orderDiffers, follow, fromsOf,
+    describeBreakpoint,
   };
 });

@@ -769,31 +769,6 @@
         }));
     }
 
-    /**
-     * Says in plain words when a breakpoint applies.
-     *
-     * @param {{mediaQuery: string, measure: string}} point
-     *   A breakpoint. A condition on a width is measured on the grid itself.
-     */
-    function describe(point) {
-      const query = String(point.mediaQuery || '').replace(/^(only\s+)?(all|screen)\s+and\s+/i, '').trim();
-      if (point.measure !== 'grid') {
-        return 'When the window matches ' + query + ', show';
-      }
-      const max = /\(\s*max-width\s*:\s*([^)]+?)\s*\)/i.exec(query);
-      const min = /\(\s*min-width\s*:\s*([^)]+?)\s*\)/i.exec(query);
-      if (min && max) {
-        return 'When the grid is between ' + min[1] + ' and ' + max[1] + ' wide, show';
-      }
-      if (max) {
-        return 'When the grid is at most ' + max[1] + ' wide, show';
-      }
-      if (min) {
-        return 'When the grid is at least ' + min[1] + ' wide, show';
-      }
-      return 'When the grid matches ' + query + ', show';
-    }
-
     function inRect(t, rect) {
       return rect && t.r0 >= rect.r0 && t.r1 <= rect.r1 && t.c0 >= rect.c0 && t.c1 <= rect.c1;
     }
@@ -1817,7 +1792,7 @@
           role: 'tab',
           'aria-selected': active ? 'true' : 'false',
           className: 'canvas-tiles-editor__tab' + (active ? ' is-active' : ''),
-          title: p.mediaQuery || 'Used where no other layout applies',
+          title: p.mediaQuery ? Model.describeBreakpoint(p) : 'Used where no other layout applies',
           onClick: () => setTab(p.name),
         }, p.label, does && h('span', { className: 'canvas-tiles-editor__tab-note' }, does));
       }));
@@ -1864,7 +1839,7 @@
         menu('Least width of a column', size, sizes, onChange)
       );
       const flowNote = 'The tiles follow each other in order. The preview shows how many fit side by side.';
-      const sentence = point ? describe(point) : '';
+      const sentence = point ? Model.describeBreakpoint(point) + ', show' : '';
       const choices = point ? h('div', { className: 'canvas-tiles-editor__when' },
         h('p', { className: 'canvas-tiles-editor__sentence' }, sentence),
         menu(sentence, override.kind, [

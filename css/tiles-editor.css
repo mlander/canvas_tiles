@@ -238,6 +238,51 @@
   width: 100%;
 }
 
+/* The list of a menu opens in the page and is styled here, as the lists of
+   Canvas are. A browser that cannot do that shows its own list. */
+@supports (appearance: base-select) {
+  .canvas-tiles-editor__select,
+  .canvas-tiles-editor__select::picker(select) {
+    appearance: base-select;
+  }
+
+  .canvas-tiles-editor__select {
+    align-items: center;
+    min-height: 26px;
+  }
+
+  .canvas-tiles-editor__select::picker-icon {
+    font-size: 8px;
+    color: var(--gray-11, #666);
+  }
+
+  .canvas-tiles-editor__select::picker(select) {
+    min-width: anchor-size(width);
+    margin-block: 2px;
+    padding: var(--space-1, 4px);
+    background: var(--color-panel-solid, #fff);
+    border: 0;
+    border-radius: var(--radius-2, 4px);
+    box-shadow:
+      0 0 0 1px var(--gray-a5, rgba(0, 0, 0, 0.12)),
+      0 12px 60px rgba(0, 0, 0, 0.15),
+      0 12px 32px -16px rgba(0, 0, 0, 0.12);
+  }
+
+  .canvas-tiles-editor__select option {
+    padding: var(--space-1, 4px) var(--space-2, 8px);
+    font-size: var(--font-size-1, 12px);
+    line-height: 18px;
+    border-radius: var(--radius-1, 3px);
+  }
+
+  .canvas-tiles-editor__select option:hover,
+  .canvas-tiles-editor__select option:focus-visible {
+    color: #fff;
+    background: var(--accent-9, #0190ff);
+  }
+}
+
 .canvas-tiles-editor__controls {
   display: flex;
   flex-wrap: wrap;

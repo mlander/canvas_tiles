@@ -825,4 +825,27 @@ test('addColumn takes width only from a share column', () => {
   assert.strictEqual(s(wide.model), 't1 t2 t3 t4 / 1 1 10:fit 2');
 });
 
+test('describeBreakpoint says widths in whole pixels', () => {
+  const d = (mediaQuery, measure) => M.describeBreakpoint({ mediaQuery, measure: measure || 'grid' });
+  // A width just short of a round number is the round number.
+  assert.strictEqual(d('(max-width: 959.98px)'), 'When the grid is narrower than 960px');
+  assert.strictEqual(d('(min-width: 960.02px)'), 'When the grid is wider than 960px');
+  // A whole width is part of the range.
+  assert.strictEqual(d('(max-width: 640px)'), 'When the grid is 640px wide or narrower');
+  assert.strictEqual(d('(min-width: 960px)'), 'When the grid is 960px wide or wider');
+  // rem and em are said in pixels.
+  assert.strictEqual(d('(max-width: 40rem)'), 'When the grid is 640px wide or narrower');
+  assert.strictEqual(d('all and (max-width: 37.5em)'), 'When the grid is 600px wide or narrower');
+  assert.strictEqual(d('(max-width: 47.99rem)'), 'When the grid is narrower than 768px');
+  // Both ends.
+  assert.strictEqual(d('(min-width: 640px) and (max-width: 959.98px)'),
+    'When the grid is between 640px and 960px wide');
+  // Another unit stays as written.
+  assert.strictEqual(d('(max-width: 50ch)'), 'When the grid is 50ch wide or narrower');
+  // Anything else is measured on the window and shown as it is.
+  assert.strictEqual(d('screen and (orientation: landscape)', 'window'),
+    'When the window matches (orientation: landscape)');
+  assert.strictEqual(d('', 'grid'), 'When the grid matches ');
+});
+
 console.log('ok ' + count + ' tests');
