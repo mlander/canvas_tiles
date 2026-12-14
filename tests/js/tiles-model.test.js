@@ -833,13 +833,15 @@ test('describeBreakpoint says widths in whole pixels', () => {
   // A whole width is part of the range.
   assert.strictEqual(d('(max-width: 640px)'), 'When the grid is 640px wide or narrower');
   assert.strictEqual(d('(min-width: 960px)'), 'When the grid is 960px wide or wider');
-  // rem and em are said in pixels.
-  assert.strictEqual(d('(max-width: 40rem)'), 'When the grid is 640px wide or narrower');
-  assert.strictEqual(d('all and (max-width: 37.5em)'), 'When the grid is 600px wide or narrower');
-  assert.strictEqual(d('(max-width: 47.99rem)'), 'When the grid is narrower than 768px');
+  // rem and em are said in pixels, with the width as written after it.
+  assert.strictEqual(d('(max-width: 40rem)'), 'When the grid is 640px (40rem) wide or narrower');
+  assert.strictEqual(d('all and (max-width: 37.5em)'), 'When the grid is 600px (37.5em) wide or narrower');
+  assert.strictEqual(d('(max-width: 47.99rem)'), 'When the grid is narrower than 768px (47.99rem)');
   // Both ends.
   assert.strictEqual(d('(min-width: 640px) and (max-width: 959.98px)'),
     'When the grid is between 640px and 960px wide');
+  assert.strictEqual(d('(min-width: 40rem) and (max-width: 60rem)'),
+    'When the grid is between 640px (40rem) and 960px (60rem) wide');
   // Another unit stays as written.
   assert.strictEqual(d('(max-width: 50ch)'), 'When the grid is 50ch wide or narrower');
   // Anything else is measured on the window and shown as it is.

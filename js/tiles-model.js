@@ -930,7 +930,8 @@
    *
    * Widths are said in whole pixels: a theme often writes 959.98px to stop
    * just short of 960px, and rem or em where an editor thinks in pixels (one
-   * of either is counted as 16 pixels).
+   * of either is counted as 16 pixels, and the width as written follows in
+   * brackets).
    *
    * @param {{mediaQuery: string, measure: string}} point
    *   A breakpoint. A condition on a width is measured on the grid itself.
@@ -955,7 +956,14 @@
       const px = pixels(length);
       return px === null || Math.abs(px - Math.round(px)) < 0.001;
     };
-    const say = (length, round) => (pixels(length) === null ? length : round(pixels(length)) + 'px');
+    // A width the theme gives in rem or em is also shown as written: the
+    // pixels are right only where one of them is 16 pixels.
+    const say = (length, round) => {
+      if (pixels(length) === null) {
+        return length;
+      }
+      return round(pixels(length)) + 'px' + (/px$/i.test(length) ? '' : ' (' + length + ')');
+    };
     const max = find('max');
     const min = find('min');
     if (min && max) {
