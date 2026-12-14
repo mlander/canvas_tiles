@@ -237,7 +237,9 @@ own list and no others. The rules are those of the fixed column widths:
 - A height is the least a row gets. A row grows when its content is taller.
 
 A row without a height of its own takes `--canvas-tiles-row`, which is
-`minmax(4rem, auto)` unless a style sheet sets it. The tile shape of the
+`auto` (as tall as its content) unless a style sheet sets it. A row of empty
+tiles then has no height on the published page; in the editor the empty slot
+of Canvas gives it one. The tile shape of the
 `Tiles` component sets it: the shape on the grid is the default for all rows,
 and a height or shape on a row replaces it for that row. The shape on the grid
 is also the only one that applies where a layout has no rows to list: tiles in
@@ -292,7 +294,7 @@ other query is measured on the window. Later breakpoints win. The name
 |---|---|---|
 | `--canvas-tiles-gap-small`, `-medium`, `-large` | grow with the grid, up to 0.5rem, 1.5rem, 3rem | The gaps. |
 | `--canvas-tiles-row-small`, `-medium`, `-large` | 8rem, 16rem, 24rem | The least row heights. A grid with heights of its own has one variable per name. |
-| `--canvas-tiles-row` | `minmax(4rem, auto)` | The height of a row without one of its own in the layout. |
+| `--canvas-tiles-row` | `auto` | The height of a row without one of its own in the layout. |
 | `--canvas-tiles-fit-small`, `-medium`, `-large` | 12rem, 16rem, 24rem | The least column width where as many columns as fit are shown. |
 | `--canvas-tiles-column-small`, `-medium`, `-large` | 12rem, 18rem, 24rem | The width of a fixed column. A grid with fixed widths of its own has one variable per name. |
 | `--canvas-tiles-swipe-width` | 80% | The width of a tile in a row to swipe through. |

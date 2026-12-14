@@ -450,8 +450,8 @@ final class LayoutTest extends UnitTestCase {
     $this->assertInstanceOf(Layout::class, $layout);
     $expected = '.g{grid-template-areas:"t1 t2" "t3 t4" "t5 t6" "t7 t8";'
       . 'grid-template-columns:repeat(2,minmax(0,1fr));'
-      . 'grid-template-rows:minmax(var(--canvas-tiles-row-large,24rem),auto) minmax(4rem,1fr) '
-      . 'var(--canvas-tiles-row,minmax(4rem,auto)) var(--canvas-tiles-row,minmax(4rem,auto));'
+      . 'grid-template-rows:minmax(var(--canvas-tiles-row-large,24rem),auto) 1fr '
+      . 'var(--canvas-tiles-row,auto) var(--canvas-tiles-row,auto);'
       . '--canvas-tiles-cols:2}'
       . '.g>:nth-child(1){grid-area:t1}.g>:nth-child(2){grid-area:t2}'
       . '.g>:nth-child(3){grid-area:t3}.g>:nth-child(4){grid-area:t4}'
@@ -470,7 +470,7 @@ final class LayoutTest extends UnitTestCase {
     $expected = 'grid-template-rows:minmax(calc(var(--canvas-tiles-col-width) / 1),auto) '
       . 'minmax(calc(var(--canvas-tiles-col-width) / 1.3333),auto) '
       . 'minmax(calc(var(--canvas-tiles-col-width) / 1.7778),auto) '
-      . 'minmax(4rem,auto) var(--canvas-tiles-row,minmax(4rem,auto));';
+      . 'auto var(--canvas-tiles-row,auto);';
     $this->assertStringContainsString($expected, $layout->toCss('g', []));
     // A grid cannot give these names a height of its own.
     $own = ['square' => '1rem', 'auto' => '2rem', 'wide' => '3rem', 'landscape' => '4rem'];
@@ -485,7 +485,7 @@ final class LayoutTest extends UnitTestCase {
     $this->assertInstanceOf(Layout::class, $layout);
     $this->assertStringContainsString(
       'grid-template-columns:auto minmax(0,3fr);'
-      . 'grid-template-rows:minmax(var(--canvas-tiles-row-small,8rem),auto) var(--canvas-tiles-row,minmax(4rem,auto));'
+      . 'grid-template-rows:minmax(var(--canvas-tiles-row-small,8rem),auto) var(--canvas-tiles-row,auto);'
       . '--canvas-tiles-cols:2}',
       $layout->toCss('g', []),
     );
@@ -500,7 +500,7 @@ final class LayoutTest extends UnitTestCase {
     $css = $layout->toCss('g', [], Layout::COLUMN, ['banner' => '30vh']);
     // A name in the map is a least height; one that is not is a plain row.
     $this->assertStringContainsString(
-      'grid-template-rows:minmax(var(--canvas-tiles-row-banner,30vh),auto) var(--canvas-tiles-row,minmax(4rem,auto));',
+      'grid-template-rows:minmax(var(--canvas-tiles-row-banner,30vh),auto) var(--canvas-tiles-row,auto);',
       $css,
     );
   }
@@ -520,8 +520,8 @@ final class LayoutTest extends UnitTestCase {
     $plain = $layout->toCss('g', [], Layout::COLUMN, []);
     $this->assertStringNotContainsString('--canvas-tiles-row-', $plain);
     $this->assertStringContainsString(
-      'grid-template-rows:var(--canvas-tiles-row,minmax(4rem,auto)) var(--canvas-tiles-row,minmax(4rem,auto)) '
-      . 'var(--canvas-tiles-row,minmax(4rem,auto));',
+      'grid-template-rows:var(--canvas-tiles-row,auto) var(--canvas-tiles-row,auto) '
+      . 'var(--canvas-tiles-row,auto);',
       $plain,
     );
   }
@@ -569,7 +569,7 @@ final class LayoutTest extends UnitTestCase {
     $layout = Layout::parse('t1 t2 | t3 t4 / large . @small: 1');
     $this->assertInstanceOf(Layout::class, $layout);
     $expected = '.g{grid-template-areas:"t1 t2" "t3 t4";grid-template-columns:repeat(2,minmax(0,1fr));'
-      . 'grid-template-rows:minmax(var(--canvas-tiles-row-large,24rem),auto) var(--canvas-tiles-row,minmax(4rem,auto));'
+      . 'grid-template-rows:minmax(var(--canvas-tiles-row-large,24rem),auto) var(--canvas-tiles-row,auto);'
       . '--canvas-tiles-cols:2}'
       . '.g>:nth-child(1){grid-area:t1}.g>:nth-child(2){grid-area:t2}'
       . '.g>:nth-child(3){grid-area:t3}.g>:nth-child(4){grid-area:t4}'
@@ -619,8 +619,8 @@ final class LayoutTest extends UnitTestCase {
     $this->assertInstanceOf(Layout::class, $own);
     $css = $own->toCss('g', self::small());
     $this->assertStringContainsString(
-      'grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:var(--canvas-tiles-row,minmax(4rem,auto)) '
-      . 'minmax(4rem,1fr);--canvas-tiles-cols:2}',
+      'grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:var(--canvas-tiles-row,auto) '
+      . '1fr;--canvas-tiles-cols:2}',
       $css,
     );
     $this->assertStringNotContainsString('grid-template-rows:none', $css);
@@ -635,7 +635,7 @@ final class LayoutTest extends UnitTestCase {
     $css = $layout->toCss('g', self::small());
     $this->assertStringContainsString('.g{grid-template-areas:"t1 t2" "t3 t4";grid-template-columns:repeat(2,minmax(0,1fr));--canvas-tiles-cols:2}', $css);
     $this->assertStringContainsString(
-      'grid-template-rows:minmax(var(--canvas-tiles-row-large,24rem),auto) var(--canvas-tiles-row,minmax(4rem,auto));',
+      'grid-template-rows:minmax(var(--canvas-tiles-row-large,24rem),auto) var(--canvas-tiles-row,auto);',
       $css,
     );
   }

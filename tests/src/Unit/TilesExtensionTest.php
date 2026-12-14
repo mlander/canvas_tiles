@@ -305,7 +305,7 @@ final class TilesExtensionTest extends UnitTestCase {
     $layout = 't1 t2 | t3 t4 / banner .';
     $style = (string) $extension->grid(self::context(['layout' => $layout]), $layout)['style'];
     $this->assertStringContainsString(
-      'grid-template-rows:minmax(var(--canvas-tiles-row-banner,70vh),auto) var(--canvas-tiles-row,minmax(4rem,auto));',
+      'grid-template-rows:minmax(var(--canvas-tiles-row-banner,70vh),auto) var(--canvas-tiles-row,auto);',
       $style,
     );
     // A built-in name the prop does not list is a plain row.
@@ -356,7 +356,7 @@ final class TilesExtensionTest extends UnitTestCase {
     $extension = $this->extensionWith($components);
     $layout = 't1 t2 | t3 t4 / equal equal';
     $grid = $extension->grid(self::context(['layout' => $layout]), $layout);
-    $this->assertStringContainsString('grid-template-rows:minmax(4rem,1fr) minmax(4rem,1fr);', (string) $grid['style']);
+    $this->assertStringContainsString('grid-template-rows:1fr 1fr;', (string) $grid['style']);
     $mixed = 't1 t2 | t3 t4 / equal .';
     $extension->grid(self::context(['layout' => $mixed]), $mixed);
     $extension->grid(self::context(['layout' => 't1 t2']), 't1 t2 @small: t2 t1 / equal');

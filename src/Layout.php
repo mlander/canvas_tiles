@@ -116,7 +116,7 @@ final class Layout {
    * A style sheet sets --canvas-tiles-row for all such rows of a grid, as the
    * Tiles component does for a tile shape.
    */
-  private const PLAIN_ROW = 'var(--canvas-tiles-row,minmax(4rem,auto))';
+  private const PLAIN_ROW = 'var(--canvas-tiles-row,auto)';
 
   /**
    * What undoes a row to swipe through on the grid element.
@@ -694,8 +694,8 @@ final class Layout {
       $tracks = [];
       foreach ($arrangement['heights'] as $height) {
         $tracks[] = match (TRUE) {
-          $height === self::EQUAL => 'minmax(4rem,1fr)',
-          $height === self::CONTENT => 'minmax(4rem,auto)',
+          $height === self::EQUAL => '1fr',
+          $height === self::CONTENT => 'auto',
           isset(self::SHAPES[$height]) => 'minmax(calc(var(--canvas-tiles-col-width) / '
             . self::SHAPES[$height] . '),auto)',
           // A name the grid does not know (any more) is a row like any other.

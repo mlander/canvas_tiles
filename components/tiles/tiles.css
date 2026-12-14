@@ -16,7 +16,7 @@
   --canvas-tiles-gap: 0px;
   /* The height of a row that has none of its own in the layout. The classes
      below change it for the whole grid. */
-  --canvas-tiles-row: minmax(4rem, auto);
+  --canvas-tiles-row: auto;
   /* The three gaps. They grow with the width of the grid, between a least
      and a most. A theme sets a gap of its own with --canvas-tiles-gap-small,
      -medium or -large. */
@@ -47,7 +47,7 @@
    row, or at least a height the theme can set. The Tiles component offers
    neither; an editor sets the height per row in the layout. These classes are
    for a grid of a theme. */
-.canvas-tiles--rows-equal { --canvas-tiles-row: minmax(4rem, 1fr); }
+.canvas-tiles--rows-equal { --canvas-tiles-row: 1fr; }
 .canvas-tiles--rows-small { --canvas-tiles-row: minmax(var(--canvas-tiles-row-small, 8rem), auto); }
 .canvas-tiles--rows-medium { --canvas-tiles-row: minmax(var(--canvas-tiles-row-medium, 16rem), auto); }
 .canvas-tiles--rows-large { --canvas-tiles-row: minmax(var(--canvas-tiles-row-large, 24rem), auto); }
